@@ -179,7 +179,9 @@ function render(requests) {
   updateAges();
   const count = requests.length;
   document.title = count ? `(${count}) Knock` : 'Knock';
-  statusLine.textContent = count ? `${count} waiting` : 'Nothing waiting';
+  const word = document.createElement('span'); // hidden when the taskbar is crowded
+  word.textContent = ' waiting';
+  statusLine.replaceChildren(...(count ? [String(count), word] : ['Nothing waiting']));
 }
 
 addEventListener('knock-opened', guardClicks);

@@ -75,6 +75,8 @@ sequenceDiagram
 These tokens guard against web pages and against Claude using the hook token.
 They don't protect you from malware already running under your account.
 
+`KNOCK_TASKBAR=off` keeps Tapper above the taskbar instead of on it.
+
 `KNOCK_PORT` changes the port (default 4477). Set it for both commands.
 
 ## Test
