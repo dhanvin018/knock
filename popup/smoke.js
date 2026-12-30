@@ -1,11 +1,14 @@
 // Starts the real popup, sends it hook requests and clicks its buttons.
+// It moves your mouse for a moment, so leave it alone while this runs. Windows only.
 // Drives Electron's main process through the Node inspector, so the app needs no test hooks.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import electron from 'electron';
 import { loadHookToken } from '../src/config.js';
 
@@ -36,13 +39,19 @@ async function until(check, what) {
 }
 
 const hookToken = await loadHookToken();
-const ask = async (tool_input) => {
+const sendHook = async (tool_input) => {
   const response = await fetch(`http://127.0.0.1:${PORT}/hook`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${hookToken}` },
     body: JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', cwd: 'C:/demo', tool_input }),
   });
   return (await response.json()).hookSpecificOutput?.decision.behavior ?? null;
+};
+
+const ask = (tool_input) => {
+  const reply = sendHook(tool_input);
+  reply.catch(() => {}); // if a check fails first, report that and not the dropped request
+  return reply;
 };
 
 try {
@@ -78,7 +87,23 @@ try {
   const screenState = () => inMain('return { popup: popup.isVisible(), peek: peek.isVisible(), strip: strip.isVisible() };');
   const tapperText = () => inMain(`return (await Promise.all([peek, strip].map((w) =>
     w.webContents.executeJavaScript('document.documentElement.outerHTML + document.title')))).join();`);
-  const clickTapper = () => inMain("return (strip.isVisible() ? strip : peek).webContents.executeJavaScript('document.querySelector(\"#tapper\").parentElement.click()');");
+  // The real mouse, because Windows treats clicks on unfocusable windows differently from
+  // clicks made inside the page.
+  const realClick = async (window, selector) => {
+    const point = await inMain(`
+      const target = ${window};
+      const box = await target.webContents.executeJavaScript(\`(() => {
+        const { x, y, width, height } = document.querySelector("${selector}").getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      })()\`);
+      const { x, y } = target.getBounds();
+      return screen.dipToScreenPoint({ x: Math.round(x + box.x), y: Math.round(y + box.y) });`);
+    const script = fileURLToPath(new URL('./smoke-click.ps1', import.meta.url));
+    await promisify(execFile)('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, String(point.x), String(point.y),
+    ]);
+  };
+  const clickTapper = () => realClick('(strip.isVisible() ? strip : peek)', '#tapper');
   const open = async () => {
     await clickTapper();
     await until(visible, 'details opened');
@@ -148,14 +173,19 @@ try {
     const png = await inMain("return (await popup.webContents.capturePage()).toPNG().toString('base64');");
     await writeFile(screenshot, Buffer.from(png, 'base64'));
   }
-  await click('allow');
+  await realClick('popup', 'button[data-behavior=allow]');
   assert.equal(await allowed, 'allow', 'allow is delivered');
   await until(async () => !(await visible()), 'popup hidden after the last answer');
 
   const first = ask({ command: 'first' });
   await cardCount(1);
+  await inPage(`addEventListener('knock-opened', () => setTimeout(() => {
+    document.querySelector('button[data-behavior=allow]').click();
+    window.clickedOnOpen = true;
+  }, 100), { once: true })`);
+  assert.equal((await screenState()).peek, true, 'this one is clicked while Tapper is still popped up');
   await open();
-  await inPage(`document.querySelector('button[data-behavior=allow]').click()`);
+  await until(() => inPage('window.clickedOnOpen'), 'clicked as the details opened');
   await guardOver();
   assert.equal(await inPage('document.querySelectorAll("article").length'), 1, 'a click right after opening is ignored');
   const before = await inMain('return popup.getBounds();');
@@ -186,6 +216,12 @@ try {
   await cardCount(1);
   await guardOver();
   await open();
+  if ((await screenState()).strip) {
+    await clickTapper();
+    await until(async () => !(await visible()), 'clicking Tapper again collapses the details');
+    await guardOver();
+    await open();
+  }
   await inMain('popup.close();');
   await until(async () => !(await visible()), 'closing collapses the details');
   await sleep(4000);

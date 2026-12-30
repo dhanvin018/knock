@@ -118,7 +118,11 @@ function render(requests) {
 
 addEventListener('knock-opened', guardClicks);
 if (window.knockDesktop) {
-  if (!showsRequests) document.addEventListener('click', () => knockDesktop.toggle());
+  // mouseup, not click: Tapper's windows can't take focus, and Windows drops the mousedown
+  // on such windows, so the browser never reports a click.
+  if (!showsRequests) {
+    document.addEventListener('mouseup', (event) => event.button === 0 && knockDesktop.toggle());
+  }
   document.querySelector('#collapse').addEventListener('click', () => knockDesktop.toggle());
 }
 
