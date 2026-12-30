@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, Tray } from 'electron';
 import { loadHookToken, newToken, PORT } from '../src/config.js';
 import { createApp } from '../src/server.js';
+import { openSession } from '../src/session/open.js';
 import { peekBounds, POPUP_WIDTH, popupBounds, stripBounds } from './layout.js';
 import { nextMode } from './stage.js';
 import { readTaskbar } from './taskbar.js';
@@ -21,7 +22,7 @@ if (app.requestSingleInstanceLock()) {
 
 async function start() {
   const uiToken = newToken();
-  const knock = createApp({ hookToken: await loadHookToken(), uiToken });
+  const knock = createApp({ hookToken: await loadHookToken(), uiToken, openSession });
   await new Promise((resolve, reject) => {
     knock.server.once('error', reject);
     knock.server.listen(PORT, '127.0.0.1', resolve);
@@ -39,6 +40,7 @@ async function start() {
   let known = new Set();
   let taskbar = null;
   let contentHeight = 0;
+  let fitsOnTaskbar = false;
   let lastToggle = 0;
   const timers = [];
 
@@ -49,11 +51,14 @@ async function start() {
     if (closing) return;
     const { bounds, workArea } = screen.getPrimaryDisplay(); // the one with the Widgets button
     const tapper = stripBounds({ screen: bounds, taskbar });
+    fitsOnTaskbar = tapper !== null;
     popup.setBounds(popupBounds({ workArea, strip: tapper, contentHeight }));
     peek.setBounds(peekBounds({ workArea, strip: tapper }));
     if (tapper) strip.setBounds(tapper);
 
-    // Without room on the taskbar, Tapper waits just above it instead.
+    // Without room on the taskbar, Tapper waits just above it instead. The room can also
+    // disappear after he shrank, so bring him back to full size.
+    if (mode === 'resting' && !tapper) runIn(peek, "document.documentElement.classList.remove('collapsing')");
     const shown = {
       hidden: [],
       peek: [peek],
@@ -81,7 +86,8 @@ async function start() {
     timers.splice(0).forEach(clearTimeout);
     timers.push(
       setTimeout(() => {
-        if (mode === 'peek' && taskbar) runIn(peek, "document.documentElement.classList.add('collapsing')");
+        // Shrinking leaves him invisible, so only do it when the taskbar takes over.
+        if (mode === 'peek' && fitsOnTaskbar) runIn(peek, "document.documentElement.classList.add('collapsing')");
       }, PEEK_MS),
       setTimeout(() => send('peek-over'), PEEK_MS + COLLAPSE_MS),
     );
@@ -95,7 +101,7 @@ async function start() {
   }
 
   async function measureTaskbar() {
-    const found = await readTaskbar();
+    const found = process.env.KNOCK_TASKBAR === 'off' ? null : await readTaskbar();
     if (closing) return;
     const toDip = (rect) => rect && screen.screenToDipRect(null, rect);
     taskbar = found && { bar: toDip(found.bar), widgets: toDip(found.widgets), buttons: found.buttons.map(toDip) };
@@ -132,12 +138,14 @@ async function start() {
     }
   }
 
+  const collapse = () => mode === 'open' && send('toggle');
   ipcMain.on('toggle', toggle);
+  ipcMain.on('collapse', collapse);
   for (const window of [popup, peek, strip]) {
     // Alt+F4 collapses the requests. It never allows, drops or quits anything.
     window.on('close', (event) => {
       event.preventDefault();
-      if (mode === 'open') send('toggle');
+      collapse();
     });
   }
   popup.webContents.on('preferred-size-changed', (_event, size) => {

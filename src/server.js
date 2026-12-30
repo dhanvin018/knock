@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { PendingRequests } from './pending.js';
+import { isSessionId } from './session/open.js';
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
@@ -33,7 +34,7 @@ class HttpError extends Error {
  * hookToken lives in Claude Code settings, which Claude can read.
  * uiToken is what lets someone approve, so it must be a different secret.
  */
-export function createApp({ hookToken, uiToken, timeoutMs = 9 * 60 * 1000 }) {
+export function createApp({ hookToken, uiToken, openSession, timeoutMs = 9 * 60 * 1000 }) {
   if (hookToken === uiToken) throw new Error('hookToken and uiToken must differ');
   const pending = new PendingRequests({ timeoutMs });
 
@@ -50,6 +51,7 @@ export function createApp({ hookToken, uiToken, timeoutMs = 9 * 60 * 1000 }) {
       input: event.tool_input ?? {},
       cwd: event.cwd ?? '',
       sessionId: event.session_id ?? '',
+      canOpenSession: Boolean(openSession) && isSessionId(event.session_id),
       receivedAt: Date.now(),
     });
     // Claude Code hung up (interrupted, or answered elsewhere): drop the card.
@@ -69,6 +71,15 @@ export function createApp({ hookToken, uiToken, timeoutMs = 9 * 60 * 1000 }) {
     sendJson(res, 200, { ok: true });
   }
 
+  async function handleOpenSession(req, res, id) {
+    requireToken(req, uiToken);
+    // The session comes from the stored request, so the page can't name an arbitrary one.
+    const request = pending.list().find((item) => item.id === id);
+    if (!request) throw new HttpError(409, 'no longer waiting');
+    if (!request.canOpenSession) throw new HttpError(400, 'this request has no session to open');
+    sendJson(res, 200, { result: await openSession({ sessionId: request.sessionId, cwd: request.cwd }) });
+  }
+
   /** Newline-delimited JSON: the full list now, then again on every change. */
   function handleStream(req, res) {
     requireToken(req, uiToken);
@@ -82,10 +93,11 @@ export function createApp({ hookToken, uiToken, timeoutMs = 9 * 60 * 1000 }) {
   async function route(req, res) {
     requireLocalHost(req);
     const { pathname } = new URL(req.url, 'http://localhost');
-    const decisionId = pathname.match(/^\/api\/requests\/([\w-]+)\/decision$/)?.[1];
+    const [, requestId, action] = pathname.match(/^\/api\/requests\/([\w-]+)\/(decision|open-session)$/) ?? [];
 
     if (req.method === 'POST' && pathname === '/hook') return handleHook(req, res);
-    if (req.method === 'POST' && decisionId) return handleDecision(req, res, decisionId);
+    if (req.method === 'POST' && action === 'decision') return handleDecision(req, res, requestId);
+    if (req.method === 'POST' && action === 'open-session') return handleOpenSession(req, res, requestId);
     if (req.method === 'GET' && pathname === '/api/requests') return handleStream(req, res);
     if (req.method === 'GET' && Object.hasOwn(ASSETS, pathname)) {
       const [file, type] = ASSETS[pathname];

@@ -1,10 +1,10 @@
 // Pure geometry, in device-independent pixels, so it can be tested without a screen.
-export const POPUP_WIDTH = 380;
+export const POPUP_WIDTH = 446;
 const MIN_POPUP_HEIGHT = 80;
 const MAX_SCREEN_SHARE = 0.6;
 const GAP = 8;
 const STRIP_WIDTH = 216;
-const STRIP_MIN_WIDTH = 120;
+const STRIP_MIN_WIDTH = 96;
 const STRIP_INSET = 3;
 
 const PEEK = { width: 168, height: 132 };

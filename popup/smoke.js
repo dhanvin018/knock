@@ -13,10 +13,12 @@ import electron from 'electron';
 import { loadHookToken } from '../src/config.js';
 
 const PORT = 4591;
-const screenshot = process.argv[2];
+// --no-taskbar tests Tapper waiting above the taskbar, as he does when it is full.
+const noTaskbar = process.argv.includes('--no-taskbar');
+const screenshot = process.argv.slice(2).find((argument) => !argument.startsWith('--'));
 const profile = await mkdtemp(join(tmpdir(), 'knock-smoke-'));
 const child = spawn(electron, ['--inspect=0', '.', `--user-data-dir=${profile}`], {
-  env: { ...process.env, KNOCK_PORT: String(PORT) },
+  env: { ...process.env, KNOCK_PORT: String(PORT), ...(noTaskbar && { KNOCK_TASKBAR: 'off' }) },
   stdio: ['ignore', 'inherit', 'pipe'],
 });
 const exited = new Promise((resolve) => child.once('exit', resolve));
@@ -150,6 +152,10 @@ try {
   const rested = await screenState();
   assert.equal(rested.popup, false, 'details stay hidden while Tapper waits');
   assert.equal(rested.strip !== rested.peek, true, 'Tapper waits in exactly one place');
+  if (noTaskbar) assert.equal(rested.peek, true, 'above the taskbar');
+  const seen = await inMain(`return (strip.isVisible() ? strip : peek).webContents.executeJavaScript(
+    '({ opacity: getComputedStyle(document.querySelector("#tapper")).opacity, width: document.querySelector("#tapper").getBoundingClientRect().width })');`);
+  assert.ok(seen.opacity === '1' && seen.width > 40, `Tapper can be seen while he waits: ${JSON.stringify(seen)}`);
   await open();
   await earlyClicks(2);
   await guardOver();
@@ -258,9 +264,12 @@ try {
   })()`);
   const screenHeight = await inMain('return screen.getPrimaryDisplay().workArea.height;');
   assert.ok(list.view <= screenHeight * 0.6 + 4, `a long list stays compact: ${JSON.stringify(list)}`);
+  const label = await inMain(`return strip.isVisible() && strip.webContents.executeJavaScript(
+    '(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.querySelector("#status"))');`);
+  if (tapper) assert.equal(label, true, "Tapper's label is not cut off");
   assert.ok(list.scrolled > 0 && list.content > list.view, 'and scrolls');
   assert.equal(list.headerTop, 0, 'under a fixed header');
-  assert.ok(list.cardHeight <= 120, `with compact cards: ${list.cardHeight}`);
+  assert.ok(list.cardHeight <= 95, `with compact cards: ${list.cardHeight}`);
 
   await inMain('setTimeout(() => app.quit(), 200);');
   socket.close(); // Node waits for an attached debugger before it exits

@@ -13,7 +13,7 @@
     "install-hook": "node scripts/install-hook.js",
     "mock-knock": "node scripts/mock-knock.js",
     "test": "node --test",
-    "test:popup": "node popup/smoke.js"
+    "test:popup": "node popup/smoke.js && node popup/smoke.js --no-taskbar"
   },
   "devDependencies": {
     "electron": "^45.8.3"

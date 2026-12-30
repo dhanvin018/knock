@@ -1,8 +1,9 @@
 import { loadHookToken, newToken, PORT } from './config.js';
 import { createApp } from './server.js';
+import { openSession } from './session/open.js';
 
 const uiToken = newToken();
-const app = createApp({ hookToken: await loadHookToken(), uiToken });
+const app = createApp({ hookToken: await loadHookToken(), uiToken, openSession });
 
 app.server.on('error', (error) => {
   console.error(error.code === 'EADDRINUSE' ? `Port ${PORT} is in use. Is Knock already running?` : error);
