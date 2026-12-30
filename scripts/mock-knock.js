@@ -2,6 +2,9 @@
 //   npm run mock-knock                  one request
 //   npm run mock-knock -- "git push"    one request with that command
 //   npm run mock-knock -- --several     a mix of tools and risk levels
+import { once } from 'node:events';
+import { request } from 'node:http';
+import { json } from 'node:stream/consumers';
 import { loadHookToken, PORT } from '../src/config.js';
 
 const SEVERAL = [
@@ -21,19 +24,27 @@ const requests =
 const token = await loadHookToken();
 
 async function knock([tool_name, tool_input]) {
-  const response = await fetch(`http://127.0.0.1:${PORT}/hook`, {
+  // node:http, not fetch: fetch gives up after 5 minutes without a reply, and Knock waits 9.
+  const req = request({
+    host: '127.0.0.1',
+    port: PORT,
+    path: '/hook',
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
-    body: JSON.stringify({
+  });
+  req.end(
+    JSON.stringify({
       hook_event_name: 'PermissionRequest',
-      session_id: 'mock',
+      // Run from inside Claude Code, the mock can also show "Open session".
+      session_id: process.env.CLAUDE_CODE_SESSION_ID ?? 'mock',
       cwd: 'C:\\mock\\shop',
       tool_name,
       tool_input,
     }),
-  });
-  if (!response.ok) throw new Error(`Knock answered HTTP ${response.status}`);
-  const { hookSpecificOutput } = await response.json();
+  );
+  const [response] = await once(req, 'response');
+  if (response.statusCode !== 200) throw new Error(`Knock answered HTTP ${response.statusCode}`);
+  const { hookSpecificOutput } = await json(response);
   const answer = hookSpecificOutput?.decision.behavior ?? 'no answer, Claude Code would ask in the terminal';
   console.log(`${tool_name} ${tool_input.command ?? tool_input.file_path ?? tool_input.url}: ${answer}`);
 }
@@ -42,6 +53,6 @@ console.log(`Knocking with ${requests.length} pretend request(s). Nothing will r
 try {
   await Promise.all(requests.map(knock));
 } catch (error) {
-  console.error(error.cause?.code === 'ECONNREFUSED' ? 'Knock is not running. Start it with: npm run popup' : error.message);
+  console.error(error.code === 'ECONNREFUSED' ? 'Knock is not running. Start it with: npm run popup' : error.message);
   process.exitCode = 1;
 }
