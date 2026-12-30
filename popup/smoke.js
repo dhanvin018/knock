@@ -24,9 +24,10 @@ const deadline = setTimeout(() => {
   console.error('Smoke test timed out');
   child.kill();
   process.exit(1);
-}, 60_000);
+}, 90_000);
 
 let stderr = '';
+let lastClick = 'none';
 child.stderr.on('data', (data) => (stderr += data));
 
 async function until(check, what) {
@@ -35,7 +36,7 @@ async function until(check, what) {
     if (value) return value;
     await sleep(100);
   }
-  throw new Error(`Never happened: ${what}\n${stderr}`);
+  throw new Error(`Never happened: ${what}\nLast real click: ${lastClick}\n${stderr}`);
 }
 
 const hookToken = await loadHookToken();
@@ -89,23 +90,25 @@ try {
     w.webContents.executeJavaScript('document.documentElement.outerHTML + document.title')))).join();`);
   // The real mouse, because Windows treats clicks on unfocusable windows differently from
   // clicks made inside the page.
-  const realClick = async (window, selector) => {
+  const realClick = async (window, selector, across = 0.5) => {
     const point = await inMain(`
       const target = ${window};
       const box = await target.webContents.executeJavaScript(\`(() => {
         const { x, y, width, height } = document.querySelector("${selector}").getBoundingClientRect();
-        return { x: x + width / 2, y: y + height / 2 };
+        return { x: x + width * ${across}, y: y + height / 2 };
       })()\`);
       const { x, y } = target.getBounds();
       return screen.dipToScreenPoint({ x: Math.round(x + box.x), y: Math.round(y + box.y) });`);
     const script = fileURLToPath(new URL('./smoke-click.ps1', import.meta.url));
-    await promisify(execFile)('powershell.exe', [
+    const { stdout } = await promisify(execFile)('powershell.exe', [
       '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, String(point.x), String(point.y),
     ]);
+    lastClick = `${stdout.trim()}; popup is process ${child.pid}`;
   };
-  const clickTapper = () => realClick('(strip.isVisible() ? strip : peek)', '#tapper');
-  const open = async () => {
-    await clickTapper();
+  // 0.03 is the empty space beside him: clicks there must not fall through to other apps.
+  const clickTapper = (across) => realClick('(strip.isVisible() ? strip : peek)', '#tapper', across);
+  const open = async (across) => {
+    await clickTapper(across);
     await until(visible, 'details opened');
   };
   const cardCount = (count) => until(async () => (await inPage('document.querySelectorAll("article").length')) === count, `${count} cards`);
@@ -120,7 +123,7 @@ try {
   await inPage(`{
     window.earlyClicks = 0;
     const clickNewest = () => {
-      [...document.querySelectorAll('button[data-behavior=allow]')].at(-1)?.click();
+      [...document.querySelectorAll('button[data-behavior=allow]')].at(0)?.click();
       window.earlyClicks++;
     };
     window.earlyClicker = new MutationObserver((changes) => {
@@ -184,7 +187,7 @@ try {
     window.clickedOnOpen = true;
   }, 100), { once: true })`);
   assert.equal((await screenState()).peek, true, 'this one is clicked while Tapper is still popped up');
-  await open();
+  await open(0.03);
   await until(() => inPage('window.clickedOnOpen'), 'clicked as the details opened');
   await guardOver();
   assert.equal(await inPage('document.querySelectorAll("article").length'), 1, 'a click right after opening is ignored');
@@ -197,12 +200,12 @@ try {
   const after = await inMain('return popup.getBounds();');
   assert.ok(after.height > before.height, 'grows for a second request');
   assert.ok(Math.abs(after.y + after.height - before.y - before.height) <= 1, 'grows upward');
-  await click('deny');
-  assert.equal(await first, 'deny', 'first of two is denied');
+  await click('allow'); // the newest is on top
+  assert.equal(await second, 'allow', 'second of two is allowed');
   await cardCount(1);
   await guardOver();
-  await click('allow');
-  assert.equal(await second, 'allow', 'second of two is allowed');
+  await click('deny');
+  assert.equal(await first, 'deny', 'first of two is denied');
   await until(async () => !(await visible()), 'popup hidden again');
 
   const denied = ask({ command: 'rm -rf /' });
@@ -211,6 +214,20 @@ try {
   await guardOver();
   await click('deny');
   assert.equal(await denied, 'deny', 'deny is delivered');
+
+  const long = ask({ command: `echo ${'a'.repeat(150)} && rm -rf /` });
+  await cardCount(1);
+  await open();
+  await guardOver();
+  await realClick('popup', 'button[data-behavior=allow]');
+  await until(() => inPage('!document.querySelector("dl").hidden'), 'Review shows the whole command');
+  assert.match(await inPage('document.querySelector("dl").innerText'), /rm -rf \//);
+  await click('allow'); // a double-click on Review must not allow
+  await guardOver();
+  assert.equal(await inPage('document.querySelectorAll("article").length'), 1, 'reviewing is not allowing');
+  await click('allow');
+  assert.equal(await long, 'allow', 'can be allowed once reviewed');
+  await until(async () => !(await visible()), 'popup hidden after the review');
 
   const waiting = ask({ command: 'ls' });
   await cardCount(1);
@@ -228,8 +245,26 @@ try {
   const kept = await screenState();
   assert.ok(kept.strip || kept.peek, 'Tapper stays while a request is waiting');
   assert.equal(await inPage('document.querySelectorAll("article").length'), 1, 'closing answers nothing');
+
+  const many = Array.from({ length: 12 }, (_, i) => ask({ command: `npm run step-${i}`, description: `Step ${i}` }));
+  await cardCount(13);
+  await open();
+  await guardOver();
+  const list = await inPage(`(() => {
+    scrollTo(0, 1e6);
+    return { content: document.documentElement.scrollHeight, view: innerHeight, scrolled: scrollY,
+      headerTop: document.querySelector('header').getBoundingClientRect().top,
+      cardHeight: document.querySelector('article').offsetHeight };
+  })()`);
+  const screenHeight = await inMain('return screen.getPrimaryDisplay().workArea.height;');
+  assert.ok(list.view <= screenHeight * 0.6 + 4, `a long list stays compact: ${JSON.stringify(list)}`);
+  assert.ok(list.scrolled > 0 && list.content > list.view, 'and scrolls');
+  assert.equal(list.headerTop, 0, 'under a fixed header');
+  assert.ok(list.cardHeight <= 120, `with compact cards: ${list.cardHeight}`);
+
   await inMain('setTimeout(() => app.quit(), 200);');
   socket.close(); // Node waits for an attached debugger before it exits
+  assert.deepEqual(new Set(await Promise.all(many)), new Set([null]));
   assert.equal(await waiting, null, 'quitting gives no decision');
   assert.equal(await exited, 0, 'quits cleanly');
   assert.ok(!stderr.includes('UNCAUGHT'), stderr);

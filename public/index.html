@@ -45,11 +45,18 @@
     <main id="requests" aria-live="polite"></main>
     <template id="card">
       <article>
+        <div class="meta">
+          <span class="level"></span>
+          <span class="where"></span>
+          <time></time>
+        </div>
         <h2></h2>
-        <p class="cwd"></p>
-        <dl></dl>
+        <p class="preview"></p>
+        <p class="options"></p>
+        <dl hidden></dl>
         <p class="error" role="alert" hidden></p>
         <div class="actions">
+          <button type="button" class="details" aria-expanded="false">Details</button>
           <button type="button" data-behavior="deny">Deny</button>
           <button type="button" data-behavior="allow">Allow once</button>
         </div>
