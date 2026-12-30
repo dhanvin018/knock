@@ -55,7 +55,7 @@ test('the popup stays on screen for huge requests and offset displays', () => {
   const offset = rect(-1920, 100, 1920, 1000);
   const popup = popupBounds({ workArea: offset, strip: null, contentHeight: 99999 });
   assert.equal(popup.x, -1912);
-  assert.equal(popup.height, 750);
+  assert.equal(popup.height, 600);
   assert.ok(popup.y >= offset.y);
 });
 

@@ -1,3 +1,5 @@
+import { age, LEVELS, summarize } from './summary.js';
+
 const RETRY_MS = 1500;
 const CLICK_GUARD_MS = 600;
 
@@ -30,12 +32,20 @@ function reveal(text) {
 
 function createCard(request) {
   const card = template.content.firstElementChild.cloneNode(true);
-  card.querySelector('h2').textContent = reveal(request.tool);
-  card.querySelector('.cwd').textContent = reveal(request.cwd);
+  const find = (selector) => card.querySelector(selector);
+  const summary = summarize(request);
 
-  // Every field is shown, so nothing is approved unseen. textContent, never innerHTML.
-  const fields = card.querySelector('dl');
-  for (const [name, value] of Object.entries(request.input)) {
+  // textContent, never innerHTML: all of this comes from Claude.
+  card.dataset.level = summary.level;
+  find('.level').textContent = LEVELS[summary.level];
+  find('.where').textContent = reveal(request.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? '');
+  find('time').dataset.since = request.receivedAt;
+  find('h2').textContent = reveal(summary.title);
+  find('.preview').textContent = reveal(summary.preview);
+  find('.options').textContent = reveal(summary.options.join(', '));
+
+  const fields = find('dl');
+  for (const [name, value] of Object.entries({ tool: request.tool, folder: request.cwd, ...request.input })) {
     const term = document.createElement('dt');
     const detail = document.createElement('dd');
     term.textContent = reveal(name);
@@ -43,14 +53,42 @@ function createCard(request) {
     fields.append(term, detail);
   }
 
-  for (const button of card.querySelectorAll('button')) {
+  const allow = find('[data-behavior=allow]');
+  const details = find('.details');
+  let reviewed = !summary.needsReview;
+  const allowLabel = allow.textContent;
+  if (!reviewed) allow.textContent = 'Review';
+
+  function setExpanded(expanded) {
+    fields.hidden = !expanded;
+    details.setAttribute('aria-expanded', expanded);
+    details.textContent = expanded ? 'Less' : 'Details';
+    if (expanded) {
+      reviewed = true;
+      allow.textContent = allowLabel;
+      card.scrollIntoView({ block: 'nearest' });
+    }
+    guardClicks(); // everything just moved
+  }
+
+  function onClick(button, action) {
     button.addEventListener('click', (event) => {
       // Cards just moved, or the popup just opened: this click may be meant for something else.
-      if (event.timeStamp >= guardUntil) decide(request.id, button.dataset.behavior, card);
+      if (event.timeStamp >= guardUntil) action();
     });
   }
+  onClick(details, () => setExpanded(fields.hidden));
+  onClick(find('[data-behavior=deny]'), () => decide(request.id, 'deny', card));
+  onClick(allow, () => (reviewed ? decide(request.id, 'allow', card) : setExpanded(true)));
   return card;
 }
+
+function updateAges() {
+  for (const time of container.querySelectorAll('time')) {
+    time.textContent = age(Date.now() - Number(time.dataset.since));
+  }
+}
+setInterval(updateAges, 15_000);
 
 async function decide(id, behavior, card) {
   const buttons = card.querySelectorAll('button');
@@ -106,11 +144,12 @@ function render(requests) {
     if (cards.has(request.id)) continue;
     const card = showsRequests ? createCard(request) : document.createElement('i');
     cards.set(request.id, card);
-    if (showsRequests) container.append(card);
-    // The popup grows upward, putting this card's buttons where the last one's were.
+    if (showsRequests) container.prepend(card); // newest first, like Windows notifications
+    // The other cards may have moved, putting this one's buttons where theirs were.
     guardClicks();
     knock();
   }
+  updateAges();
   const count = requests.length;
   document.title = count ? `(${count}) Knock` : 'Knock';
   statusLine.textContent = count ? `${count} waiting for you` : 'Nothing waiting';

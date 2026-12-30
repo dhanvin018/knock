@@ -21,35 +21,42 @@ body {
 header { display: flex; align-items: center; gap: 0.875rem; margin-bottom: 1.5rem; }
 h1, h2, p, dl, dd { margin: 0; }
 h1 { font-size: 1.25rem; }
-h2 { font-size: 1.125rem; }
-#status, .cwd, dt { color: var(--muted); font-size: 0.875rem; }
-.cwd { overflow-wrap: anywhere; }
-#status { margin-left: auto; }
-article { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; }
-dt { margin-top: 0.875rem; }
-dd {
-  max-height: 20rem;
-  overflow: auto;
-  padding: 0.5rem 0.75rem;
-  background: var(--bg);
-  border-radius: 6px;
-  font: 0.875rem/1.5 ui-monospace, Consolas, monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.error { color: var(--error); margin-top: 1rem; }
-.actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1.25rem; }
+#status { margin-left: auto; color: var(--muted); font-size: 0.875rem; }
+
+article { padding: 0.625rem 0.75rem; margin-bottom: 0.5rem; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+article:last-child { margin-bottom: 0; }
+article[data-level='read'] { --level: light-dark(#1d5f8a, #8ac6ee); }
+article[data-level='change'] { --level: light-dark(#7a5200, #efc36a); }
+article[data-level='high'] { --level: light-dark(#a52a1c, #ff9d8f); border-color: var(--level); }
+.meta { display: flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.75rem; }
+.level { flex: none; padding: 0 0.4rem; border-radius: 4px; background: color-mix(in srgb, var(--level) 16%, transparent); color: var(--level); font-weight: 600; }
+[data-level='high'] .level { background: var(--level); color: var(--card); }
+.where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+time { flex: none; margin-left: auto; }
+h2 { margin-top: 0.25rem; font-size: 0.875rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.preview, dd { font: 0.75rem/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.preview { margin-top: 0.125rem; color: var(--muted); }
+.options { color: var(--muted); font-size: 0.75rem; }
+.preview:empty, .options:empty { display: none; }
+dt { margin-top: 0.5rem; color: var(--muted); font-size: 0.75rem; }
+dd { max-height: 12rem; overflow: auto; padding: 0.375rem 0.5rem; background: var(--bg); border-radius: 4px; }
+.error { margin-top: 0.5rem; color: var(--error); font-size: 0.8125rem; }
+.actions { display: flex; gap: 0.375rem; margin-top: 0.5rem; }
 button {
-  min-height: 2.75rem;
-  padding: 0 1.25rem;
+  min-height: 1.75rem;
+  padding: 0 0.75rem;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 5px;
   background: transparent;
   color: inherit;
   font: inherit;
+  font-size: 0.8125rem;
   cursor: pointer;
 }
+button:hover { border-color: var(--muted); }
+.details { margin-right: auto; padding: 0 0.25rem; border-color: transparent; color: var(--muted); }
 button[data-behavior='allow'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+[data-level='high'] button[data-behavior='allow'] { background: transparent; border-color: var(--level); color: var(--level); }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 button:disabled { opacity: 0.5; cursor: default; }
 
@@ -68,17 +75,16 @@ button:disabled { opacity: 0.5; cursor: default; }
   .knocking .raps { opacity: 1; }
 }
 
-/* Desktop popup. */
-.popup body { padding: 0.75rem; }
-.popup header { margin-bottom: 0.75rem; padding: 0 0.25rem; }
-.popup h1 { font-size: 1rem; }
-.popup article { padding: 1rem; margin-bottom: 0.75rem; }
-.popup article:last-child { margin-bottom: 0; }
-.popup dd { max-height: 12rem; }
+/* Desktop popup: a fixed header over a scrolling list, like Windows' notification centre. */
+.popup { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.popup body { padding: 0 0.625rem 0.625rem; }
+.popup header { position: sticky; top: 0; z-index: 1; min-height: 2.75rem; margin-bottom: 0; gap: 0.5rem; background: var(--bg); }
+.popup h1 { font-size: 0.875rem; }
+.popup #status { font-size: 0.75rem; }
+.popup article { scroll-margin: 3rem 0 0.625rem; }
 
 /* Tapper on the taskbar. */
 .popup #tapper, html:not(.popup) #collapse { display: none; }
-#collapse { min-height: 2rem; padding: 0 0.75rem; font-size: 0.875rem; }
 .strip, .peek { cursor: pointer; user-select: none; }
 .strip, .peek, .strip body, .peek body { height: 100%; overflow: hidden; background: transparent; }
 .strip body, .peek body { padding: 0; }
@@ -89,6 +95,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* Tapper popping up, then shrinking into his spot on the taskbar. */
 .peek header { height: 100%; margin: 0; }
+/* Invisible, but not fully transparent: Windows sends clicks on transparent pixels to
+   whatever is behind the window, so the gaps around Tapper would not be clickable. */
+.peek body { background: rgb(0 0 0 / 0.02); }
 .peek #tapper { width: 100%; height: 100%; padding: 4px; transform-origin: 15% 100%; }
 .peek #tapper.knocking { animation: pop-up 0.35s cubic-bezier(0.2, 1.4, 0.4, 1); }
 .peek.collapsing #tapper { animation: collapse 0.35s ease-in forwards; }

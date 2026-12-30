@@ -87,7 +87,14 @@ async function start() {
     );
   }
 
-  async function refreshTaskbar() {
+  // Reading the taskbar starts a process, so a burst of requests shares one reading.
+  let reading = null;
+  function refreshTaskbar() {
+    reading ??= measureTaskbar().finally(() => (reading = null));
+    return reading;
+  }
+
+  async function measureTaskbar() {
     const found = await readTaskbar();
     if (closing) return;
     const toDip = (rect) => rect && screen.screenToDipRect(null, rect);
