@@ -1,16 +1,19 @@
 # Knock
 
-Answer Claude Code permission prompts from a local page. When Claude Code needs
+Answer Claude Code permission prompts from a desktop popup or a browser page. When Claude Code needs
 approval, a card appears with the full request, and you click Allow or Deny.
 
-Needs Node 22+ and has no dependencies.
+Needs Node 22+. The server and page have no dependencies; the popup uses Electron.
 
 ## Run it
 
 ```sh
 npm run install-hook -- <project folder>   # once per project
-npm start                                  # open the link it prints
+npm install                                # once, for the popup
+npm run popup                              # or: npm start, for a browser page
 ```
+
+Run one or the other, since they use the same port.
 
 Restart Claude Code in that project afterwards. Use a permission mode that asks,
 because auto mode skips most prompts.
@@ -18,6 +21,15 @@ because auto mode skips most prompts.
 The hook goes into the project's `.claude/settings.local.json`. That file then
 contains a token, so keep it out of git. To uninstall, delete the
 `PermissionRequest` entry from it.
+
+## The popup
+
+It opens at the top of the screen your mouse is on, and hides when nothing is waiting.
+
+- It never takes keyboard focus, so a key you are typing can't press Allow.
+- It ignores clicks for 0.6 seconds after opening, in case it lands under your cursor.
+- Alt+F4, or "Answer in the terminal instead" in the tray menu, sends every waiting
+  request back to the terminal. Quit from the tray menu.
 
 ## How it works
 
@@ -45,5 +57,6 @@ They don't protect you from malware already running under your account.
 ## Test
 
 ```sh
-npm test
+npm test             # server
+npm run test:popup   # opens the real popup for a few seconds
 ```

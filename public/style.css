@@ -51,3 +51,11 @@ button {
 button[data-behavior='allow'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 button:disabled { opacity: 0.5; cursor: default; }
+
+/* Frameless desktop popup: the header is the drag handle. */
+.popup body { padding: 0.75rem; }
+.popup header { margin-bottom: 0.75rem; padding: 0 0.25rem; cursor: move; -webkit-app-region: drag; }
+.popup h1 { font-size: 1rem; }
+.popup article { padding: 1rem; margin-bottom: 0.75rem; }
+.popup article:last-child { margin-bottom: 0; }
+.popup dd { max-height: 12rem; }

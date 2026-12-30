@@ -4,8 +4,9 @@ const CLICK_GUARD_MS = 600;
 // Keep the token across reloads of this tab, but take it out of the address bar.
 if (location.hash.length > 1) {
   sessionStorage.setItem('token', location.hash.slice(1));
-  history.replaceState(null, '', location.pathname);
+  history.replaceState(null, '', location.pathname + location.search);
 }
+document.documentElement.classList.toggle('popup', new URLSearchParams(location.search).has('popup'));
 const headers = { Authorization: `Bearer ${sessionStorage.getItem('token') ?? ''}` };
 
 const statusLine = document.querySelector('#status');
@@ -73,6 +74,8 @@ function render(requests) {
     cards.delete(id);
     guardUntil = performance.now() + CLICK_GUARD_MS;
   }
+  // The popup may have just opened under a cursor that was about to click something else.
+  if (cards.size === 0 && requests.length) guardUntil = performance.now() + CLICK_GUARD_MS;
   for (const request of requests) {
     if (cards.has(request.id)) continue;
     const card = createCard(request);
