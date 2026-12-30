@@ -3,7 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, screen, Tray } from 'electro
 import { loadHookToken, newToken, PORT } from '../src/config.js';
 import { createApp } from '../src/server.js';
 import { listSessions, openSession } from '../src/session/open.js';
-import { peekBounds, POPUP_WIDTH, popupBounds, stripBounds } from './layout.js';
+import { PEEK, peekBounds, POPUP_WIDTH, popupBounds, stripBounds } from './layout.js';
 import { nextMode, windowsFor } from './stage.js';
 import { watchTaskbar } from './taskbar.js';
 
@@ -33,7 +33,7 @@ async function start() {
   const answerInTerminal = () => knock.pending.settleAll(null);
   const popup = createWindow({ width: POPUP_WIDTH, title: 'Knock' });
   // Tapper's two windows never show, or even contain, what Claude is asking.
-  const peek = createWindow({ width: 168, title: 'Tapper', transparent: true, focusable: false });
+  const peek = createWindow({ ...PEEK, title: 'Tapper', transparent: true, focusable: false });
   const strip = createWindow({ width: 216, title: 'Tapper', transparent: true, focusable: false });
   const tray = new Tray(ICON);
 

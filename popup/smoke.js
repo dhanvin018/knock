@@ -158,6 +158,8 @@ try {
     const png = await inMain("return (await peek.webContents.capturePage()).toPNG().toString('base64');");
     await writeFile(screenshot.replace('.png', '-peek.png'), Buffer.from(png, 'base64'));
   }
+  const size = await inMain('return peek.getBounds();');
+  assert.ok(size.width <= 102 && size.height <= 80, `Tapper stays small: ${JSON.stringify(size)}`);
   await sleep(4000);
   const rested = await screenState();
   assert.equal(rested.popup, false, 'details stay hidden while Tapper waits');
