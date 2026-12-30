@@ -323,7 +323,7 @@ function render({ requests, sessions }) {
   document.documentElement.classList.toggle('waiting', waiting > 0);
   document.title = waiting ? `(${waiting}) Knock` : 'Knock';
   const count = waiting || sessions.length;
-  const word = element('span', { textContent: waiting ? ' waiting' : count === 1 ? ' session' : ' sessions' }); // hidden when the taskbar is crowded
+  const word = element('span', { textContent: waiting ? ' waiting' : count === 1 ? ' session' : ' sessions' });
   const text = `${count}${word.textContent}`;
   if (statusLine.textContent !== text) statusLine.replaceChildren(String(count), word);
 }

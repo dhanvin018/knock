@@ -212,7 +212,7 @@ try {
     document.querySelector('button[data-behavior=allow]').click();
     window.clickedOnOpen = true;
   }, 100), { once: true })`);
-  // On the taskbar, a second request within 30 seconds only changes his number.
+  // On the taskbar, a second request within 30 seconds only makes him slap his tail.
   assert.deepEqual(await screenState(), { popup: false, peek: !tapper, strip: Boolean(tapper) });
   await open(0.03);
   await until(() => inPage('window.clickedOnOpen'), 'clicked as the details opened');
@@ -333,8 +333,8 @@ try {
   const screenHeight = await inMain('return screen.getPrimaryDisplay().workArea.height;');
   assert.ok(list.view <= screenHeight * 0.6 + 4, `a long list stays compact: ${JSON.stringify(list)}`);
   const label = await inMain(`return strip.isVisible() && strip.webContents.executeJavaScript(
-    '(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.querySelector("#status"))');`);
-  if (tapper) assert.equal(label, true, "Tapper's label is not cut off");
+    '({ text: document.body.innerText.trim(), waiting: document.documentElement.classList.contains("waiting") })');`);
+  if (tapper) assert.deepEqual(label, { text: '', waiting: true }, 'Tapper is only a picture, marked while you are needed');
   assert.ok(list.scrolled > 0 && list.content > list.view, 'and scrolls');
   assert.equal(list.headerTop, 0, 'under a fixed header');
   assert.ok(list.cardHeight <= 95, `with compact cards: ${list.cardHeight}`);

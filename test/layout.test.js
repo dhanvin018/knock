@@ -27,7 +27,7 @@ test('Tapper follows a wider Widgets button, such as one showing the weather', (
   assert.ok(end(strip) <= 319);
 });
 
-test('Tapper never covers a button: he shrinks, then gives up', () => {
+test('Tapper never covers a button: without room, he gives up', () => {
   const crowded = (x) => stripBounds({ screen, taskbar: { ...taskbar, buttons: [rect(x, 816, 45, 48)] } });
   assert.ok(end(crowded(220)) <= 220);
   assert.ok(end(crowded(187)) <= 187, 'measured with many apps open');

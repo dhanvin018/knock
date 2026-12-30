@@ -46,5 +46,5 @@ test('Tapper pops up at most once per cooldown', () => {
   assert.equal(mayPeek({ now: 0, lastPeekAt: -Infinity, fitsOnTaskbar: true }), true, 'the first request');
   assert.equal(at(1000 + COOLDOWN_MS - 1), false);
   assert.equal(at(1000 + COOLDOWN_MS), true);
-  assert.equal(at(1001, false), true, 'his number is not visible elsewhere');
+  assert.equal(at(1001, false), true, 'nothing else shows that you are needed');
 });
