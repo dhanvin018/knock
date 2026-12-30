@@ -77,10 +77,37 @@ function createCard(request) {
       if (event.timeStamp >= guardUntil) action();
     });
   }
+  const session = find('.session');
+  session.hidden = !request.canOpenSession;
+  onClick(session, () => showSession(request.id, session, find('.error')));
   onClick(details, () => setExpanded(fields.hidden));
   onClick(find('[data-behavior=deny]'), () => decide(request.id, 'deny', card));
   onClick(allow, () => (reviewed ? decide(request.id, 'allow', card) : setExpanded(true)));
   return card;
+}
+
+/** Brings the session's own window forward, or opens it in a new terminal. */
+async function showSession(id, button, error) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Opening…';
+  error.hidden = true;
+  try {
+    const response = await fetch(`/api/requests/${id}/open-session`, { method: 'POST', headers });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const { result } = await response.json();
+    if (result === 'blocked') {
+      error.textContent = 'The session is open, but Windows kept it in the background. Look for it on the taskbar.';
+      error.hidden = false;
+    } else if (view === 'popup') {
+      knockDesktop.collapse(); // it would cover the window that just opened
+    }
+  } catch {
+    error.textContent = 'Could not open the session.';
+    error.hidden = false;
+  }
+  button.disabled = false;
+  button.textContent = label;
 }
 
 function updateAges() {

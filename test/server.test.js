@@ -135,3 +135,28 @@ test('the stream sends the list now and after each change', async () => {
   await decide(item.id, 'allow');
   await reply;
 });
+
+test('open-session uses the stored session and needs the page token', async () => {
+  const sessionId = '40faf39e-82e0-46ac-8ee6-ce427bfd9975';
+  const opened = [];
+  await app.close();
+  await start({ openSession: async (target) => (opened.push(target), 'focused') });
+  const withSession = post('/hook', HOOK, { ...event('ls'), session_id: sessionId });
+  const [{ id, canOpenSession }] = await waitForCount(1);
+  assert.equal(canOpenSession, true);
+  assert.equal((await post(`/api/requests/${id}/open-session`, HOOK, {})).status, 401);
+  const response = await post(`/api/requests/${id}/open-session`, UI, { sessionId: 'other' });
+  assert.deepEqual(await response.json(), { result: 'focused' });
+  assert.deepEqual(opened, [{ sessionId, cwd: 'C:/demo' }]);
+  assert.equal(app.pending.list().length, 1, 'opening the session answers nothing');
+  assert.equal((await post('/api/requests/gone/open-session', UI, {})).status, 409);
+  await decide(id, 'deny');
+  await withSession;
+
+  const withoutSession = ask('ls');
+  const [other] = await waitForCount(1);
+  assert.equal(other.canOpenSession, false);
+  assert.equal((await post(`/api/requests/${other.id}/open-session`, UI, {})).status, 400);
+  await decide(other.id, 'deny');
+  await withoutSession;
+});

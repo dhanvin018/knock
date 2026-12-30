@@ -35,6 +35,9 @@ taskbar, he waits just above it.
   the command or file, and a level: **Read only**, **Takes action** or **High risk**.
 - **Nothing is cut off unseen.** If a card can't show the whole request, its button says
   "Review" and shows the rest before you can allow it.
+- **Open session** brings forward the Windows Terminal tab, editor or app that Claude is
+  running in. If it isn't open anywhere, it opens in a new terminal. Windows only. In VS
+  Code and the Claude app it raises the window, but can't pick the exact panel or chat.
 - It never takes keyboard focus, so a key you are typing can't press Allow.
 - It ignores clicks for 0.6 seconds after a request appears or the details open, in case
   a button lands under your cursor.

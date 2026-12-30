@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, Tray } from 'electron';
 import { loadHookToken, newToken, PORT } from '../src/config.js';
 import { createApp } from '../src/server.js';
+import { openSession } from '../src/session/open.js';
 import { peekBounds, POPUP_WIDTH, popupBounds, stripBounds } from './layout.js';
 import { nextMode } from './stage.js';
 import { readTaskbar } from './taskbar.js';
@@ -21,7 +22,7 @@ if (app.requestSingleInstanceLock()) {
 
 async function start() {
   const uiToken = newToken();
-  const knock = createApp({ hookToken: await loadHookToken(), uiToken });
+  const knock = createApp({ hookToken: await loadHookToken(), uiToken, openSession });
   await new Promise((resolve, reject) => {
     knock.server.once('error', reject);
     knock.server.listen(PORT, '127.0.0.1', resolve);
@@ -132,12 +133,14 @@ async function start() {
     }
   }
 
+  const collapse = () => mode === 'open' && send('toggle');
   ipcMain.on('toggle', toggle);
+  ipcMain.on('collapse', collapse);
   for (const window of [popup, peek, strip]) {
     // Alt+F4 collapses the requests. It never allows, drops or quits anything.
     window.on('close', (event) => {
       event.preventDefault();
-      if (mode === 'open') send('toggle');
+      collapse();
     });
   }
   popup.webContents.on('preferred-size-changed', (_event, size) => {

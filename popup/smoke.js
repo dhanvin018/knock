@@ -260,7 +260,7 @@ try {
   assert.ok(list.view <= screenHeight * 0.6 + 4, `a long list stays compact: ${JSON.stringify(list)}`);
   assert.ok(list.scrolled > 0 && list.content > list.view, 'and scrolls');
   assert.equal(list.headerTop, 0, 'under a fixed header');
-  assert.ok(list.cardHeight <= 120, `with compact cards: ${list.cardHeight}`);
+  assert.ok(list.cardHeight <= 95, `with compact cards: ${list.cardHeight}`);
 
   await inMain('setTimeout(() => app.quit(), 200);');
   socket.close(); // Node waits for an attached debugger before it exits
