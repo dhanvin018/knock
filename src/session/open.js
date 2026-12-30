@@ -44,7 +44,7 @@ export function createSessionOpener({ listSessions, focusWindow, openTerminal })
   };
 }
 
-async function listSessions() {
+export async function listSessions() {
   const { stdout } = await run('claude', ['agents', '--json'], { timeout: 15_000, windowsHide: true });
   return JSON.parse(stdout);
 }

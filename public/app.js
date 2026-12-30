@@ -16,10 +16,12 @@ const showsRequests = view !== 'peek' && view !== 'strip';
 const headers = { Authorization: `Bearer ${sessionStorage.getItem('token') ?? ''}` };
 
 const statusLine = document.querySelector('#status');
-const container = document.querySelector('#requests');
-const template = document.querySelector('#card');
+const looseRequests = document.querySelector('#requests'); // requests without a known session
+const sessionList = document.querySelector('#sessions');
+const clone = (id) => document.querySelector(id).content.firstElementChild.cloneNode(true);
 const tapper = document.querySelector('#tapper');
 const cards = new Map();
+const panels = new Map();
 let guardUntil = 0;
 
 /** Show characters that could disguise a command, such as right-to-left overrides. */
@@ -31,7 +33,7 @@ function reveal(text) {
 }
 
 function createCard(request) {
-  const card = template.content.firstElementChild.cloneNode(true);
+  const card = clone('#card');
   const find = (selector) => card.querySelector(selector);
   const summary = summarize(request);
 
@@ -40,7 +42,7 @@ function createCard(request) {
   find('.level').textContent = LEVELS[summary.level];
   find('.where').textContent = reveal(request.cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? '');
   find('time').dataset.since = request.receivedAt;
-  find('h2').textContent = reveal(summary.title);
+  find('h3').textContent = reveal(summary.title);
   find('.preview').textContent = reveal(summary.preview);
   find('.options').textContent = reveal(summary.options.join(', '));
 
@@ -71,68 +73,198 @@ function createCard(request) {
     guardClicks(); // everything just moved
   }
 
-  function onClick(button, action) {
-    button.addEventListener('click', (event) => {
-      // Cards just moved, or the popup just opened: this click may be meant for something else.
-      if (event.timeStamp >= guardUntil) action();
-    });
-  }
-  const session = find('.session');
-  session.hidden = !request.canOpenSession;
-  onClick(session, () => showSession(request.id, session, find('.error')));
   onClick(details, () => setExpanded(fields.hidden));
   onClick(find('[data-behavior=deny]'), () => decide(request.id, 'deny', card));
   onClick(allow, () => (reviewed ? decide(request.id, 'allow', card) : setExpanded(true)));
   return card;
 }
 
+function onClick(button, action) {
+  button.addEventListener('click', (event) => {
+    // Cards just moved, or the popup just opened: this click may be meant for something else.
+    if (event.timeStamp >= guardUntil) action();
+  });
+}
+
+function element(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+/** Claude's questions, with its suggested options and room to type something else. */
+function createQuestion(request) {
+  const card = clone('#question');
+  const form = card.querySelector('form');
+  card.querySelector('time').dataset.since = request.receivedAt;
+  const readers = request.input.questions.map(({ question, options, multiSelect }, index) => {
+    const choices = (options ?? []).map(({ label, description }) => ({
+      label,
+      input: element('input', { type: multiSelect ? 'checkbox' : 'radio', name: `q${index}` }),
+      description,
+    }));
+    const typed = element('input', { type: 'text', placeholder: choices.length ? 'Or type your own answer' : 'Type your answer', maxLength: 8000 });
+    typed.setAttribute('aria-label', `Your own answer to: ${question}`);
+    // Typing replaces a single choice, so make that visible.
+    typed.addEventListener('input', () => !multiSelect && choices.forEach(({ input }) => (input.checked = false)));
+    choices.forEach(({ input }) => input.addEventListener('change', () => !multiSelect && (typed.value = '')));
+    card.querySelector('.questions').append(
+      element(
+        'fieldset',
+        {},
+        element('legend', { textContent: reveal(question) }),
+        ...choices.map(({ label, input, description }) =>
+          element('label', {}, input, element('span', {}, element('b', { textContent: reveal(label) }), ` ${reveal(description ?? '')}`)),
+        ),
+        typed,
+      ),
+    );
+    return () => [question, [...choices.filter(({ input }) => input.checked).map(({ label }) => label), typed.value.trim()].filter(Boolean).join(', ')];
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (event.timeStamp < guardUntil) return;
+    const answers = Object.fromEntries(readers.map((read) => read()));
+    if (Object.values(answers).some((answer) => !answer)) return showError(card, 'Answer every question first.');
+    decide(request.id, 'answer', card, answers);
+  });
+  onClick(card.querySelector('.terminal'), () => decide(request.id, 'terminal', card));
+  return card;
+}
+
+function showError(card, message) {
+  const error = card.querySelector('.error');
+  error.textContent = message;
+  error.hidden = !message;
+}
+
+const send = (path, method, body) =>
+  fetch(path, { method, headers: { ...headers, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+
 /** Brings the session's own window forward, or opens it in a new terminal. */
-async function showSession(id, button, error) {
+async function showSession(id, panel) {
+  const button = panel.querySelector('.open');
   const label = button.textContent;
   button.disabled = true;
   button.textContent = 'Opening…';
-  error.hidden = true;
+  showError(panel, '');
   try {
-    const response = await fetch(`/api/requests/${id}/open-session`, { method: 'POST', headers });
+    const response = await send(`/api/sessions/${encodeURIComponent(id)}/open`, 'POST');
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const { result } = await response.json();
     if (result === 'blocked') {
-      error.textContent = 'The session is open, but Windows kept it in the background. Look for it on the taskbar.';
-      error.hidden = false;
+      showError(panel, 'The session is open, but Windows kept it in the background. Look for it on the taskbar.');
     } else if (view === 'popup') {
       knockDesktop.collapse(); // it would cover the window that just opened
     }
   } catch {
-    error.textContent = 'Could not open the session.';
-    error.hidden = false;
+    showError(panel, 'Could not open the session.');
   }
   button.disabled = false;
   button.textContent = label;
 }
 
+function createPanel(id) {
+  const panel = clone('#session');
+  const path = `/api/sessions/${encodeURIComponent(id)}`;
+  const form = panel.querySelector('.composer');
+  const box = form.querySelector('textarea');
+  onClick(panel.querySelector('.open'), () => showSession(id, panel));
+
+  box.addEventListener('keydown', (event) => {
+    // isComposing: Enter is confirming a word in an input method, not sending.
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    form.requestSubmit(form.querySelector(event.ctrlKey ? '[data-mode=queue]' : 'button:not([hidden])'));
+  });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = box.value;
+    if (!text.trim() || box.readOnly) return;
+    box.readOnly = true;
+    showError(panel, '');
+    try {
+      const response = await send(`${path}/messages`, 'POST', { text, mode: event.submitter?.dataset.mode ?? 'steer' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      box.value = '';
+    } catch {
+      showError(panel, 'Your message was not sent. Try again.');
+    }
+    box.readOnly = false;
+  });
+  panel.querySelector('.messages').addEventListener('click', async ({ target }) => {
+    if (!target.dataset.message) return;
+    target.disabled = true;
+    await send(`${path}/messages/${target.dataset.message}`, 'DELETE').catch(() => (target.disabled = false));
+  });
+  return panel;
+}
+
+const STATES = { needs: 'Needs you', working: 'Working', waiting: 'Needs you', idle: 'Idle' };
+
+function updatePanel(panel, session, asking) {
+  const find = (selector) => panel.querySelector(selector);
+  const set = (selector, text) => {
+    // Only touch what changed, so selected text and screen readers are left alone.
+    if (find(selector).textContent !== text) find(selector).textContent = text;
+  };
+  const { status, activity, connected, messages } = session;
+  const state = asking ? 'needs' : status;
+  panel.dataset.state = state;
+  set('.state', STATES[state]);
+  set('h2', reveal(session.title));
+  set('.where', reveal(session.cwd));
+  let doing = '';
+  if (!asking && status === 'waiting') doing = `Waiting in its own window${session.waitingFor ? `: ${session.waitingFor}` : ''}`;
+  else if (!asking && status === 'working') doing = activity ? activity.preview || activity.title : connected ? 'Thinking…' : '';
+  set('.activity', reveal(doing));
+  find('.activity').title = activity?.title ?? '';
+  set('.last', status === 'idle' ? reveal(session.lastMessage) : '');
+  find('.open').hidden = !session.canOpen;
+
+  const list = find('.messages');
+  const key = JSON.stringify(messages);
+  if (list.dataset.key !== key) {
+    list.dataset.key = key;
+    list.replaceChildren(
+      ...messages.map(({ id, text, mode }) => {
+        const cancel = element('button', { type: 'button', className: 'link', textContent: 'Cancel' });
+        cancel.dataset.message = id;
+        return element('li', {}, element('b', { textContent: mode === 'steer' ? 'Next step' : 'Queued' }), element('span', { textContent: reveal(text) }), cancel);
+      }),
+    );
+  }
+
+  const idle = status === 'idle';
+  find('.composer').hidden = !connected;
+  find('[data-mode=steer]').hidden = idle;
+  set('[data-mode=queue]', idle ? 'Send' : 'Queue');
+  const box = find('textarea');
+  box.placeholder = idle ? 'Reply or send the next prompt' : 'Steer it now, or queue the next prompt';
+  box.setAttribute('aria-label', `Message to ${session.title}`);
+  let note = '';
+  if (!connected) note = 'View only until Knock is connected and this session reports in.';
+  else if (!session.reachable && messages.length) note = 'This session is paused. Your message is sent after its next turn.';
+  set('.note', note);
+}
+
 function updateAges() {
-  for (const time of container.querySelectorAll('time')) {
+  for (const time of document.querySelectorAll('time')) {
     time.textContent = age(Date.now() - Number(time.dataset.since));
   }
 }
 setInterval(updateAges, 15_000);
 
-async function decide(id, behavior, card) {
+async function decide(id, behavior, card, answers) {
   const buttons = card.querySelectorAll('button');
-  const error = card.querySelector('.error');
   buttons.forEach((button) => (button.disabled = true));
-  error.hidden = true;
+  showError(card, '');
   try {
-    const response = await fetch(`/api/requests/${id}/decision`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ behavior }),
-    });
+    const response = await send(`/api/requests/${id}/decision`, 'POST', { behavior, answers });
     // 409 means it is no longer waiting; the stream removes the card.
     if (!response.ok && response.status !== 409) throw new Error(`HTTP ${response.status}`);
   } catch {
-    error.textContent = 'Your answer did not get through. Try again, or answer in the terminal.';
-    error.hidden = false;
+    showError(card, 'Your answer did not get through. Try again, or answer in the terminal.');
     buttons.forEach((button) => (button.disabled = false));
   }
 }
@@ -159,7 +291,8 @@ function knock() {
   tapper.classList.add('knocking');
 }
 
-function render(requests) {
+function render({ requests, sessions }) {
+  if (showsRequests) renderSessions(sessions, new Set(requests.map((request) => request.sessionId)));
   const ids = new Set(requests.map((request) => request.id));
   for (const [id, card] of cards) {
     if (ids.has(id)) continue;
@@ -169,19 +302,48 @@ function render(requests) {
   }
   for (const request of requests) {
     if (cards.has(request.id)) continue;
-    const card = showsRequests ? createCard(request) : document.createElement('i');
+    const create = request.kind === 'question' ? createQuestion : createCard;
+    const card = showsRequests ? create(request) : document.createElement('i');
     cards.set(request.id, card);
-    if (showsRequests) container.prepend(card); // newest first, like Windows notifications
+    // newest first, like Windows notifications
+    if (showsRequests) (panels.get(request.sessionId)?.querySelector('.requests') ?? looseRequests).prepend(card);
     // The other cards may have moved, putting this one's buttons where theirs were.
     guardClicks();
     knock();
   }
   updateAges();
-  const count = requests.length;
-  document.title = count ? `(${count}) Knock` : 'Knock';
-  const word = document.createElement('span'); // hidden when the taskbar is crowded
-  word.textContent = ' waiting';
-  statusLine.replaceChildren(...(count ? [String(count), word] : ['Nothing waiting']));
+  const waiting = requests.length;
+  document.documentElement.classList.toggle('waiting', waiting > 0);
+  document.title = waiting ? `(${waiting}) Knock` : 'Knock';
+  const count = waiting || sessions.length;
+  const word = element('span', { textContent: waiting ? ' waiting' : count === 1 ? ' session' : ' sessions' }); // hidden when the taskbar is crowded
+  const text = `${count}${word.textContent}`;
+  if (statusLine.textContent !== text) statusLine.replaceChildren(String(count), word);
+}
+
+function renderSessions(sessions, asking) {
+  const ids = new Set(sessions.map((session) => session.id));
+  for (const [id, panel] of panels) {
+    if (ids.has(id)) continue;
+    looseRequests.append(...panel.querySelectorAll('.requests > article')); // still waiting for an answer
+    panel.remove();
+    panels.delete(id);
+    guardClicks();
+  }
+  for (const session of sessions) {
+    let panel = panels.get(session.id);
+    if (!panel) {
+      panel = createPanel(session.id);
+      panels.set(session.id, panel);
+      sessionList.append(panel);
+      guardClicks();
+    }
+    const before = panel.offsetHeight;
+    const state = panel.dataset.state;
+    updatePanel(panel, session, asking.has(session.id));
+    // Buttons further down moved, so a click may be meant for what was there.
+    if (panel.offsetHeight !== before || panel.dataset.state !== state) guardClicks();
+  }
 }
 
 addEventListener('knock-opened', guardClicks);
@@ -195,7 +357,7 @@ if (window.knockDesktop) {
 }
 
 async function listen() {
-  const response = await fetch('/api/requests', { headers });
+  const response = await fetch('/api/state', { headers });
   if (response.status === 401) return false;
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   let buffer = '';
@@ -216,7 +378,7 @@ for (;;) {
   } catch {
     // Server stopped or restarting; retry below.
   }
-  render([]);
+  render({ requests: [], sessions: [] });
   if (!authorized) {
     statusLine.textContent = 'This link has expired. Open the new one printed by npm start.';
     break;

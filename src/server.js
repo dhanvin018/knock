@@ -3,10 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { PendingRequests } from './pending.js';
 import { isSessionId } from './session/open.js';
+import { MAX_MESSAGE, Sessions } from './sessions.js';
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
+const LIST_EVERY_MS = 15_000;
+const PUSH_DELAY_MS = 30; // one update for a burst of changes
 
-// These need an answer (updatedInput), not just "allow", so the terminal keeps them.
+// These need an answer, not just "allow". Questions are answered through PreToolUse below.
 const TERMINAL_ONLY_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
 const ASSETS = {
@@ -34,71 +37,140 @@ class HttpError extends Error {
  * hookToken lives in Claude Code settings, which Claude can read.
  * uiToken is what lets someone approve, so it must be a different secret.
  */
-export function createApp({ hookToken, uiToken, openSession, timeoutMs = 9 * 60 * 1000 }) {
+export function createApp({ hookToken, uiToken, openSession, listSessions, timeoutMs = 9 * 60 * 1000 }) {
   if (hookToken === uiToken) throw new Error('hookToken and uiToken must differ');
   const pending = new PendingRequests({ timeoutMs });
+  const sessions = new Sessions();
 
   async function handleHook(req, res) {
     requireToken(req, hookToken);
     const event = await readJson(req);
-    if (event.hook_event_name !== 'PermissionRequest' || typeof event.tool_name !== 'string') {
-      throw new HttpError(400, 'expected a PermissionRequest event');
-    }
-    if (TERMINAL_ONLY_TOOLS.has(event.tool_name)) return sendJson(res, 200, {});
+    if (typeof event.hook_event_name !== 'string') throw new HttpError(400, 'expected a hook event');
+    const asksPermission = event.hook_event_name === 'PermissionRequest';
+    if (asksPermission && typeof event.tool_name !== 'string') throw new HttpError(400, 'expected a tool name');
+
+    const output = sessions.handle(event);
+    const asksQuestion = event.hook_event_name === 'PreToolUse' && event.tool_name === 'AskUserQuestion';
+    if (!asksQuestion && (!asksPermission || TERMINAL_ONLY_TOOLS.has(event.tool_name))) return sendJson(res, 200, output);
+    if (asksQuestion && !Array.isArray(event.tool_input?.questions)) return sendJson(res, 200, output);
 
     const { id, decision } = pending.add({
+      kind: asksQuestion ? 'question' : 'permission',
       tool: event.tool_name,
       input: event.tool_input ?? {},
       cwd: event.cwd ?? '',
       sessionId: event.session_id ?? '',
-      canOpenSession: Boolean(openSession) && isSessionId(event.session_id),
       receivedAt: Date.now(),
     });
     // Claude Code hung up (interrupted, or answered elsewhere): drop the card.
     res.on('close', () => pending.settle(id, null));
 
-    const behavior = await decision;
-    if (!res.destroyed) sendJson(res, 200, toHookOutput(behavior));
+    const answer = await decision;
+    if (!res.destroyed) sendJson(res, 200, toHookOutput(answer, event));
+  }
+
+  /** Held open while a session is idle. The reply is the next message for it. */
+  async function handleWait(req, res) {
+    requireToken(req, hookToken);
+    const event = await readJson(req);
+    if (typeof event.session_id !== 'string' || !event.session_id) throw new HttpError(400, 'expected a session');
+    if (res.destroyed) return;
+    const cancel = sessions.wait(event.session_id, event.cwd, (message) => {
+      if (message === null) res.writeHead(204).end();
+      else sendJson(res, 200, { message });
+    });
+    res.on('close', cancel);
   }
 
   async function handleDecision(req, res, id) {
     requireToken(req, uiToken);
-    const { behavior } = await readJson(req);
-    if (behavior !== 'allow' && behavior !== 'deny') {
-      throw new HttpError(400, 'behavior must be allow or deny');
-    }
-    if (!pending.settle(id, behavior)) throw new HttpError(409, 'no longer waiting');
+    const { behavior, answers } = await readJson(req);
+    const request = pending.list().find((item) => item.id === id);
+    if (!request) throw new HttpError(409, 'no longer waiting');
+    const allowed = request.kind === 'question' ? ['answer', 'terminal'] : ['allow', 'deny', 'terminal'];
+    if (!allowed.includes(behavior)) throw new HttpError(400, `behavior must be one of ${allowed.join(', ')}`);
+    if (behavior === 'answer') requireAnswers(answers, request.input.questions);
+    pending.settle(id, behavior === 'terminal' ? null : { behavior, answers });
+    if (behavior === 'deny') sessions.denied(request.sessionId, request);
     sendJson(res, 200, { ok: true });
   }
 
   async function handleOpenSession(req, res, id) {
     requireToken(req, uiToken);
-    // The session comes from the stored request, so the page can't name an arbitrary one.
-    const request = pending.list().find((item) => item.id === id);
-    if (!request) throw new HttpError(409, 'no longer waiting');
-    if (!request.canOpenSession) throw new HttpError(400, 'this request has no session to open');
-    sendJson(res, 200, { result: await openSession({ sessionId: request.sessionId, cwd: request.cwd }) });
+    const target = sessions.target(id);
+    if (!target) throw new HttpError(409, 'this session has ended');
+    if (!openSession || !isSessionId(id)) throw new HttpError(400, 'this session cannot be opened');
+    sendJson(res, 200, { result: await openSession(target) });
   }
 
-  /** Newline-delimited JSON: the full list now, then again on every change. */
+  async function handleSend(req, res, id) {
+    requireToken(req, uiToken);
+    const { text, mode } = await readJson(req);
+    if (typeof text !== 'string' || !text.trim()) throw new HttpError(400, 'the message is empty');
+    if (text.length > MAX_MESSAGE) throw new HttpError(413, `the message is over ${MAX_MESSAGE} characters`);
+    if (mode !== 'steer' && mode !== 'queue') throw new HttpError(400, 'mode must be steer or queue');
+    if (!sessions.send(id, text.trim(), mode)) throw new HttpError(409, 'this session is not connected');
+    sendJson(res, 200, { ok: true });
+  }
+
+  function handleCancel(req, res, id, messageId) {
+    requireToken(req, uiToken);
+    if (!sessions.cancel(id, messageId)) throw new HttpError(409, 'already delivered');
+    sendJson(res, 200, { ok: true });
+  }
+
+  const snapshot = () => ({
+    requests: pending.list(),
+    sessions: sessions.list().map((session) => ({ ...session, canOpen: Boolean(openSession) && isSessionId(session.id) })),
+  });
+
+  /** Newline-delimited JSON: everything now, then again after every change. */
   function handleStream(req, res) {
     requireToken(req, uiToken);
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'application/x-ndjson' });
-    const push = () => res.write(`${JSON.stringify(pending.list())}\n`);
+    let timer = null;
+    const push = () => {
+      timer = null;
+      res.write(`${JSON.stringify(snapshot())}\n`);
+    };
+    const schedule = () => (timer ??= setTimeout(push, PUSH_DELAY_MS));
     push();
-    pending.on('change', push);
-    res.on('close', () => pending.off('change', push));
+    pending.on('change', schedule);
+    sessions.on('change', schedule);
+    res.on('close', () => {
+      clearTimeout(timer);
+      pending.off('change', schedule);
+      sessions.off('change', schedule);
+    });
   }
+
+  let listing = null;
+  function refreshSessions() {
+    if (!listSessions || listing) return;
+    const startedAt = Date.now();
+    listing = listSessions()
+      .then((list) => sessions.applyList(list, startedAt))
+      .catch((error) => console.error('Could not list sessions:', error.message))
+      .finally(() => (listing = null));
+  }
+  sessions.on('unknown', refreshSessions); // a new session: find out its title
+  const refresher = setInterval(refreshSessions, LIST_EVERY_MS);
+  refreshSessions();
 
   async function route(req, res) {
     requireLocalHost(req);
     const { pathname } = new URL(req.url, 'http://localhost');
-    const [, requestId, action] = pathname.match(/^\/api\/requests\/([\w-]+)\/(decision|open-session)$/) ?? [];
+    const parts = pathname.split('/').slice(1);
+    const matches = (method, ...pattern) =>
+      req.method === method && parts.length === pattern.length && pattern.every((part, i) => part === null || part === parts[i]);
 
-    if (req.method === 'POST' && pathname === '/hook') return handleHook(req, res);
-    if (req.method === 'POST' && action === 'decision') return handleDecision(req, res, requestId);
-    if (req.method === 'POST' && action === 'open-session') return handleOpenSession(req, res, requestId);
-    if (req.method === 'GET' && pathname === '/api/requests') return handleStream(req, res);
+    if (matches('POST', 'hook')) return handleHook(req, res);
+    if (matches('POST', 'wait')) return handleWait(req, res);
+    if (matches('POST', 'api', 'requests', null, 'decision')) return handleDecision(req, res, parts[2]);
+    if (matches('POST', 'api', 'sessions', null, 'open')) return handleOpenSession(req, res, parts[2]);
+    if (matches('POST', 'api', 'sessions', null, 'messages')) return handleSend(req, res, parts[2]);
+    if (matches('DELETE', 'api', 'sessions', null, 'messages', null)) return handleCancel(req, res, parts[2], parts[4]);
+    if (matches('GET', 'api', 'state')) return handleStream(req, res);
     if (req.method === 'GET' && Object.hasOwn(ASSETS, pathname)) {
       const [file, type] = ASSETS[pathname];
       const body = await readFile(new URL(`../public/${file}`, import.meta.url));
@@ -117,20 +189,36 @@ export function createApp({ hookToken, uiToken, openSession, timeoutMs = 9 * 60 
   });
 
   async function close() {
+    clearInterval(refresher);
+    sessions.close();
     pending.settleAll(null);
     // Let those replies flush; the page's stream would otherwise stay open forever.
     setTimeout(() => server.closeAllConnections(), 200);
     await new Promise((resolve) => server.close(resolve));
   }
 
-  return { server, pending, close };
+  return { server, pending, sessions, close };
 }
 
-function toHookOutput(behavior) {
-  if (behavior === null) return {};
-  const decision = { behavior };
-  if (behavior === 'deny') decision.message = 'The user denied this request.';
+function toHookOutput(answer, event) {
+  if (answer === null) return {};
+  if (answer.behavior === 'answer') {
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'allow',
+        updatedInput: { ...event.tool_input, answers: answer.answers },
+      },
+    };
+  }
+  const decision = { behavior: answer.behavior };
+  if (answer.behavior === 'deny') decision.message = 'The user denied this request.';
   return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } };
+}
+
+function requireAnswers(answers, questions) {
+  const complete = questions.every(({ question }) => typeof answers?.[question] === 'string' && answers[question].trim());
+  if (!complete || Object.keys(answers).length !== questions.length) throw new HttpError(400, 'answer every question');
 }
 
 /** Blocks DNS rebinding: a website whose domain is re-pointed at 127.0.0.1. */

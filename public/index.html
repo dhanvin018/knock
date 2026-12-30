@@ -42,7 +42,44 @@
       <p id="status" role="status">Connecting…</p>
       <button type="button" id="collapse">Hide</button>
     </header>
-    <main id="requests" aria-live="polite"></main>
+    <main>
+      <div id="requests" class="requests" aria-live="polite"></div>
+      <div id="sessions"></div>
+    </main>
+    <template id="session">
+      <section>
+        <div class="head">
+          <span class="state"></span>
+          <h2></h2>
+          <button type="button" class="link open" hidden>Open session</button>
+        </div>
+        <p class="where"></p>
+        <p class="activity"></p>
+        <p class="last"></p>
+        <p class="error" role="alert" hidden></p>
+        <div class="requests" aria-live="polite"></div>
+        <ul class="messages"></ul>
+        <form class="composer">
+          <textarea rows="1" maxlength="8000"></textarea>
+          <button type="submit" data-mode="steer" title="Claude sees it after the current step">Steer</button>
+          <button type="submit" data-mode="queue" title="Sent when this turn ends">Queue</button>
+        </form>
+        <p class="note"></p>
+      </section>
+    </template>
+    <template id="question">
+      <article data-level="question">
+        <div class="meta"><span class="level">Question</span><time></time></div>
+        <form>
+          <div class="questions"></div>
+          <p class="error" role="alert" hidden></p>
+          <div class="actions">
+            <button type="button" class="link terminal">Answer in terminal</button>
+            <button type="submit" data-behavior="answer">Answer</button>
+          </div>
+        </form>
+      </article>
+    </template>
     <template id="card">
       <article>
         <div class="meta">
@@ -50,14 +87,13 @@
           <span class="where"></span>
           <time></time>
         </div>
-        <h2></h2>
+        <h3></h3>
         <p class="preview"></p>
         <p class="options"></p>
         <dl hidden></dl>
         <p class="error" role="alert" hidden></p>
         <div class="actions">
-          <button type="button" class="details" aria-expanded="false">Details</button>
-          <button type="button" class="session" hidden>Open session</button>
+          <button type="button" class="link details" aria-expanded="false">Details</button>
           <button type="button" data-behavior="deny">Deny</button>
           <button type="button" data-behavior="allow">Allow once</button>
         </div>

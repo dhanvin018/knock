@@ -1,35 +1,42 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nextMode } from '../popup/stage.js';
+import { nextMode, windowsFor } from '../popup/stage.js';
 
-const run = (events, mode = 'hidden') => events.reduce(nextMode, mode);
+const run = (...events) => events.reduce(nextMode, 'resting');
+const windows = (state) => windowsFor({ mode: 'resting', fitsOnTaskbar: true, waiting: 0, fullScreen: false, ...state });
 
-test('a request peeks, then rests on the taskbar until everything is answered', () => {
-  assert.equal(run(['arrived']), 'peek');
-  assert.equal(run(['arrived', 'peek-over']), 'resting');
-  assert.equal(run(['arrived', 'peek-over', 'peek-over']), 'resting');
-  assert.equal(run(['arrived', 'peek-over', 'empty']), 'hidden');
+test('a request peeks, then rests on the taskbar', () => {
+  assert.equal(run('arrived'), 'peek');
+  assert.equal(run('arrived', 'peek-over'), 'resting');
+  assert.equal(run('arrived', 'answered'), 'resting');
 });
 
-test('nothing but a click ever shows the details', () => {
-  for (const mode of ['hidden', 'peek', 'resting']) {
-    for (const event of ['arrived', 'peek-over', 'empty']) {
-      assert.notEqual(nextMode(mode, event), 'open', `${mode} + ${event}`);
-    }
+test('nothing but a click ever shows the panel', () => {
+  for (const mode of ['resting', 'peek']) {
+    for (const event of ['arrived', 'peek-over', 'answered']) assert.notEqual(nextMode(mode, event), 'open');
+    assert.equal(nextMode(mode, 'toggle'), 'open');
   }
-  assert.equal(nextMode('peek', 'toggle'), 'open');
-  assert.equal(nextMode('resting', 'toggle'), 'open');
 });
 
-test('a new request knocks again while resting, but leaves open details alone', () => {
-  assert.equal(nextMode('resting', 'arrived'), 'peek');
-  assert.equal(nextMode('open', 'arrived'), 'open');
-  assert.equal(nextMode('open', 'peek-over'), 'open');
-});
-
-test('clicking again collapses, and never hides a waiting request', () => {
+test('the open panel only closes with a click', () => {
+  for (const event of ['arrived', 'peek-over', 'answered']) assert.equal(nextMode('open', event), 'open');
   assert.equal(nextMode('open', 'toggle'), 'resting');
-  assert.equal(nextMode('hidden', 'toggle'), 'hidden');
 });
 
-test('unknown events are a bug', () => assert.throws(() => nextMode('hidden', 'oops')));
+test('unknown events are a bug', () => assert.throws(() => nextMode('resting', 'oops')));
+
+test('Tapper is always on the taskbar', () => {
+  assert.deepEqual(windows({}), ['strip']);
+  assert.deepEqual(windows({ waiting: 2 }), ['strip']);
+  assert.deepEqual(windows({ mode: 'open' }), ['popup', 'strip']);
+});
+
+test('without room there, he only covers other windows when you are needed', () => {
+  assert.deepEqual(windows({ fitsOnTaskbar: false }), []);
+  assert.deepEqual(windows({ fitsOnTaskbar: false, waiting: 1 }), ['peek']);
+});
+
+test('full-screen apps are left alone, unless you opened the panel', () => {
+  for (const mode of ['resting', 'peek']) assert.deepEqual(windows({ mode, waiting: 1, fullScreen: true }), []);
+  assert.deepEqual(windows({ mode: 'open', fullScreen: true }), ['popup', 'strip']);
+});
