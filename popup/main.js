@@ -2,15 +2,17 @@ import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, Tray } from 'electron';
 import { loadHookToken, newToken, PORT } from '../src/config.js';
 import { createApp } from '../src/server.js';
-import { openSession } from '../src/session/open.js';
+import { listSessions, openSession } from '../src/session/open.js';
 import { peekBounds, POPUP_WIDTH, popupBounds, stripBounds } from './layout.js';
-import { nextMode } from './stage.js';
-import { readTaskbar } from './taskbar.js';
+import { nextMode, windowsFor } from './stage.js';
+import { watchTaskbar } from './taskbar.js';
 
 const RAISE_MS = 500;
 const PEEK_MS = 3000;
 const COLLAPSE_MS = 350; // matches the animation in style.css
 const DOUBLE_CLICK_MS = 500;
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const LOGIN_ITEM = { path: process.execPath, args: [`"${ROOT.replace(/[\\/]$/, '')}"`] };
 const ICON = fileURLToPath(new URL('./icon.png', import.meta.url));
 const PRELOAD = fileURLToPath(new URL('./preload.cjs', import.meta.url));
 
@@ -22,7 +24,7 @@ if (app.requestSingleInstanceLock()) {
 
 async function start() {
   const uiToken = newToken();
-  const knock = createApp({ hookToken: await loadHookToken(), uiToken, openSession });
+  const knock = createApp({ hookToken: await loadHookToken(), uiToken, openSession, listSessions });
   await new Promise((resolve, reject) => {
     knock.server.once('error', reject);
     knock.server.listen(PORT, '127.0.0.1', resolve);
@@ -36,15 +38,19 @@ async function start() {
   const tray = new Tray(ICON);
 
   let closing = false; // once true, the windows may be gone, so nothing may touch them
-  let mode = 'hidden';
+  let mode = 'resting';
   let known = new Set();
   let taskbar = null;
+  let fullScreen = false;
   let contentHeight = 0;
   let fitsOnTaskbar = false;
   let lastToggle = 0;
+  let traySummary = '';
   const timers = [];
+  const windows = { popup, peek, strip };
 
   const runIn = (window, code) => window.webContents.executeJavaScript(code).catch(() => {});
+  const setCollapsing = (on) => runIn(peek, `document.documentElement.classList.toggle('collapsing', ${on})`);
 
   /** Positions every window and shows the ones this mode needs. */
   function place() {
@@ -56,19 +62,16 @@ async function start() {
     peek.setBounds(peekBounds({ workArea, strip: tapper }));
     if (tapper) strip.setBounds(tapper);
 
-    // Without room on the taskbar, Tapper waits just above it instead. The room can also
-    // disappear after he shrank, so bring him back to full size.
-    if (mode === 'resting' && !tapper) runIn(peek, "document.documentElement.classList.remove('collapsing')");
-    const shown = {
-      hidden: [],
-      peek: [peek],
-      resting: [tapper ? strip : peek],
-      open: tapper ? [popup, strip] : [popup],
-    }[mode];
-    for (const window of [popup, peek, strip]) {
-      // showInactive, not show: taking focus would let a key you are typing press a button.
-      if (!shown.includes(window)) window.hide();
-      else if (!window.isVisible()) window.showInactive();
+    const shown = windowsFor({ mode, fitsOnTaskbar, waiting: known.size, fullScreen });
+    // The room on the taskbar can disappear after he shrank, so bring him back to full size.
+    if (mode === 'resting' && shown.includes('peek')) setCollapsing(false);
+    for (const [name, window] of Object.entries(windows)) {
+      if (!shown.includes(name)) window.hide();
+      else if (window.isVisible()) continue;
+      // Only the panel takes focus, and only a click opens it. If Tapper did, a key you are
+      // typing could end up in the wrong place.
+      else if (window === popup) window.show();
+      else window.showInactive();
     }
   }
 
@@ -85,27 +88,10 @@ async function start() {
   function startPeek() {
     timers.splice(0).forEach(clearTimeout);
     timers.push(
-      setTimeout(() => {
-        // Shrinking leaves him invisible, so only do it when the taskbar takes over.
-        if (mode === 'peek' && fitsOnTaskbar) runIn(peek, "document.documentElement.classList.add('collapsing')");
-      }, PEEK_MS),
+      // Shrinking leaves him invisible, so only do it when the taskbar takes over.
+      setTimeout(() => mode === 'peek' && fitsOnTaskbar && setCollapsing(true), PEEK_MS),
       setTimeout(() => send('peek-over'), PEEK_MS + COLLAPSE_MS),
     );
-  }
-
-  // Reading the taskbar starts a process, so a burst of requests shares one reading.
-  let reading = null;
-  function refreshTaskbar() {
-    reading ??= measureTaskbar().finally(() => (reading = null));
-    return reading;
-  }
-
-  async function measureTaskbar() {
-    const found = process.env.KNOCK_TASKBAR === 'off' ? null : await readTaskbar();
-    if (closing) return;
-    const toDip = (rect) => rect && screen.screenToDipRect(null, rect);
-    taskbar = found && { bar: toDip(found.bar), widgets: toDip(found.widgets), buttons: found.buttons.map(toDip) };
-    place();
   }
 
   function toggle() {
@@ -115,27 +101,38 @@ async function start() {
     send('toggle');
   }
 
+  function updateTray() {
+    const count = known.size;
+    const running = knock.sessions.list().length;
+    const summary = `${count}/${running}`;
+    if (summary === traySummary) return; // replacing the menu would close it while you read it
+    traySummary = summary;
+    tray.setToolTip(`Knock: ${count} waiting, ${running} running`);
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: `${count} waiting, ${running} running`, enabled: false },
+        { label: 'Show or hide sessions', click: toggle },
+        { label: 'Answer everything in the terminal', enabled: count > 0, click: answerInTerminal },
+        { type: 'separator' },
+        {
+          label: 'Start with Windows',
+          type: 'checkbox',
+          checked: app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,
+          click: ({ checked }) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: checked }),
+        },
+        { label: 'Quit Knock', click: () => app.quit() },
+      ]),
+    );
+  }
+
   function update() {
     const ids = knock.pending.list().map((request) => request.id);
     const arrived = ids.some((id) => !known.has(id));
     known = new Set(ids);
-    const count = ids.length;
-    tray.setToolTip(count ? `Knock: ${count} waiting` : 'Knock: nothing waiting');
-    tray.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: count ? `${count} waiting` : 'Nothing waiting', enabled: false },
-        { label: 'Show or hide requests', enabled: count > 0, click: toggle },
-        { label: 'Answer in the terminal instead', enabled: count > 0, click: answerInTerminal },
-        { type: 'separator' },
-        { label: 'Quit Knock', click: () => app.quit() },
-      ]),
-    );
-    if (count === 0) {
-      send('empty');
-    } else if (arrived) {
-      send('arrived');
-      refreshTaskbar(); // buttons move as apps open and close
-    }
+    updateTray();
+    if (arrived) send('arrived');
+    else if (ids.length === 0) send('answered');
+    else place();
   }
 
   const collapse = () => mode === 'open' && send('toggle');
@@ -157,11 +154,21 @@ async function start() {
     peek.loadURL(`http://127.0.0.1:${PORT}/?peek#${uiToken}`),
     strip.loadURL(`http://127.0.0.1:${PORT}/?strip#${uiToken}`),
   ]);
-  await refreshTaskbar();
-  screen.on('display-metrics-changed', refreshTaskbar);
+  const toDip = (rect) => rect && screen.screenToDipRect(null, rect);
+  const stopWatching = watchTaskbar((desktop) => {
+    fullScreen = desktop.fullScreen;
+    taskbar = desktop.taskbar && {
+      bar: toDip(desktop.taskbar.bar),
+      widgets: toDip(desktop.taskbar.widgets),
+      buttons: desktop.taskbar.buttons.map(toDip),
+    };
+    place();
+  });
+  screen.on('display-metrics-changed', place);
   // The taskbar is always-on-top too, and covers Tapper when clicked.
   const raise = setInterval(() => strip.isVisible() && strip.moveTop(), RAISE_MS);
   knock.pending.on('change', update);
+  knock.sessions.on('change', updateTray);
   update();
 
   app.on('before-quit', async (event) => {
@@ -169,8 +176,10 @@ async function start() {
     closing = true;
     event.preventDefault();
     clearInterval(raise);
+    stopWatching();
     timers.forEach(clearTimeout);
     knock.pending.off('change', update);
+    knock.sessions.off('change', updateTray);
     await knock.close(); // waiting requests go back to the terminal
     app.exit(0);
   });

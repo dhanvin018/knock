@@ -1,36 +1,57 @@
 # Knock
 
-Answer Claude Code permission prompts from a desktop popup or a browser page. When Claude Code needs
-approval, a card appears with the full request, and you click Allow or Deny.
+See every running Claude Code session from the Windows taskbar: what it is doing, and what it
+needs from you. Allow or deny commands, answer questions, steer a session or queue its next prompt.
 
-Needs Node 22+. The server and page have no dependencies; the popup uses Electron.
+Needs Node 22+ on the PATH. The server and page have no dependencies; the popup uses Electron.
 
 ## Run it
 
 ```sh
-npm run install-hook -- <project folder>   # once per project
-npm install                                # once, for the popup
-npm run popup                              # or: npm start, for a browser page
+npm run install-hook -- --all    # once: connects every project
+npm install                      # once, for the popup
+npm run popup                    # or: npm start, for a browser page
 ```
 
-Run one or the other, since they use the same port.
+Run one or the other, since they use the same port. Sessions that are already open may need a
+restart before you can control them. Use a permission mode that asks, because auto mode skips
+most prompts.
 
-Restart Claude Code in that project afterwards. Use a permission mode that asks,
-because auto mode skips most prompts.
+`install-hook` keeps your other settings and saves a copy next to the file first. Use a project
+folder instead of `--all` to connect just one project, and add `--remove` to undo it. The hooks
+point at this folder, so run it again if you move it.
 
-The hook goes into the project's `.claude/settings.local.json`. That file then
-contains a token, so keep it out of git. To uninstall, delete the
-`PermissionRequest` entry from it.
+To have Tapper there all the time, tick **Start with Windows** in the tray menu.
+
+## Sessions
+
+Click Tapper to see them. Those that need you come first.
+
+| You see | You can |
+| --- | --- |
+| **Needs you**: a permission request | Allow once or deny |
+| **Needs you**: a question from Claude | Pick an option, type an answer, or send it to the terminal |
+| **Working**: the command running now | **Steer** (Enter): Claude reads it after the current step. **Queue** (Ctrl+Enter): sent when the turn ends |
+| **Idle**: Claude's last message | Reply or send the next prompt |
+
+- Steering that finds no further step in this turn becomes the next prompt.
+- You can cancel a message until Claude has received it. Messages are kept in memory, so
+  quitting Knock drops them.
+- After you interrupt a session, or if Knock was closed for over 10 minutes, a message waits
+  until the end of that session's next turn.
+- Prompts sent to an idle session arrive as a note from you through Knock, not as typed input,
+  so slash commands don't work.
+- Sessions without the hooks are view only.
 
 ## The popup
 
-When a request arrives, Tapper the otter doorman pops up at the bottom left of your main
-screen and knocks. After three seconds he shrinks into a spot on the taskbar next to the
-Widgets button, and stays there until nothing is waiting. If there is no room on the
-taskbar, he waits just above it.
+Tapper the otter doorman always stands on the taskbar next to the Widgets button. When
+something needs you, he pops up above it and knocks for three seconds. If there is no room on
+the taskbar, he only appears, just above it, while something is waiting; the tray menu still
+opens the panel. He never covers a full-screen app.
 
-- **Private.** Tapper only shows how many requests are waiting. The details and buttons
-  open when you click him, and "Hide" or Alt+F4 collapses them again.
+- **Private.** Tapper only shows a number. The details open when you click him, and "Hide" or
+  Alt+F4 collapses them again.
 - **Compact.** Requests are a scrolling list, newest first. Each shows Claude's description,
   the command or file, and a level: **Read only**, **Takes action** or **High risk**.
 - **Nothing is cut off unseen.** If a card can't show the whole request, its button says
@@ -38,7 +59,7 @@ taskbar, he waits just above it.
 - **Open session** brings forward the Windows Terminal tab, editor or app that Claude is
   running in. If it isn't open anywhere, it opens in a new terminal. Windows only. In VS
   Code and the Claude app it raises the window, but can't pick the exact panel or chat.
-- It never takes keyboard focus, so a key you are typing can't press Allow.
+- Only a click opens it, and then no button has focus, so a key you are typing can't press Allow.
 - It ignores clicks for 0.6 seconds after a request appears or the details open, in case
   a button lands under your cursor.
 - The tray menu can send every waiting request back to the terminal, or quit.
@@ -58,19 +79,24 @@ on patterns, and can miss dangerous commands, so read the command too.
 
 ```mermaid
 sequenceDiagram
-  Claude Code->>Server: POST /hook (request stays open)
-  Server->>Page: updated list of waiting requests
-  Page->>Server: allow or deny, with the request id
-  Server->>Claude Code: decision
+  Claude Code->>Server: hook/relay.js: event (held open if it needs an answer)
+  Server->>Page: updated sessions and requests
+  Page->>Server: decision, answer or message
+  Server->>Claude Code: reply to that event, or to the next one
 ```
 
+Titles and states come from `claude agents --json`; the rest comes from
+[hooks](https://code.claude.com/docs/en/hooks). To reach an idle session, each finished turn
+leaves a small background hook behind that wakes Claude when you send something.
+
+- **Out of the way when closed.** If Knock isn't running, the hooks exit silently.
 - **Never allows by default.** If the server is stopped, times out (9 minutes) or
   gets a bad request, it gives no decision and Claude Code asks in the terminal.
-- **Two tokens.** The hook token sits in a settings file Claude can read, so it
-  can only submit requests. Approving needs the page token, which is new on each
+- **Two tokens.** The hook token is in `~/.knock`, which Claude can read, so it
+  can only report events. Approving and sending messages need the page token, which is new on each
   start and only appears in the printed link.
 - **Local only.** It listens on 127.0.0.1 and refuses other Host headers.
-- **Questions and plans** (`AskUserQuestion`, `ExitPlanMode`) stay in the terminal.
+- **Plans** (`ExitPlanMode`) are approved in the terminal.
 
 These tokens guard against web pages and against Claude using the hook token.
 They don't protect you from malware already running under your account.

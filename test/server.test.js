@@ -71,7 +71,7 @@ test('the hook token cannot approve or list requests', async () => {
   const reply = ask('ls');
   const [{ id }] = await waitForCount(1);
   assert.equal((await decide(id, 'allow', HOOK)).status, 401);
-  const list = await fetch(`${base}/api/requests`, { headers: { Authorization: `Bearer ${HOOK}` } });
+  const list = await fetch(`${base}/api/state`, { headers: { Authorization: `Bearer ${HOOK}` } });
   assert.equal(list.status, 401);
   assert.equal(app.pending.list().length, 1);
   await decide(id, 'deny');
@@ -101,19 +101,45 @@ test('a request is dropped when Claude Code hangs up', async () => {
   await waitForCount(0);
 });
 
-test('questions and plans are left to the terminal', async () => {
+test('permission to ask a question or show a plan is left to the terminal', async () => {
   for (const tool of ['AskUserQuestion', 'ExitPlanMode']) {
     const response = await post('/hook', HOOK, event('', tool));
     assert.deepEqual(await response.json(), {});
   }
 });
 
+test('a request can be handed back to the terminal', async () => {
+  const reply = ask('ls');
+  const [{ id }] = await waitForCount(1);
+  assert.equal((await decide(id, 'maybe')).status, 400);
+  assert.equal((await decide(id, 'terminal')).status, 200);
+  assert.deepEqual(await (await reply).json(), {});
+});
+
+test('a question is answered with typed text', async () => {
+  const input = { questions: [{ question: 'Which colour?', options: [{ label: 'Red' }] }] };
+  const reply = post('/hook', HOOK, { hook_event_name: 'PreToolUse', session_id: 's1', tool_name: 'AskUserQuestion', tool_input: input });
+  const [{ id, kind }] = await waitForCount(1);
+  assert.equal(kind, 'question');
+  const answer = (answers) => post(`/api/requests/${id}/decision`, UI, { behavior: 'answer', answers });
+  assert.equal((await decide(id, 'allow')).status, 400);
+  for (const bad of [undefined, {}, { 'Which colour?': ' ' }, { 'Which colour?': 'Red', extra: 'x' }]) {
+    assert.equal((await answer(bad)).status, 400);
+  }
+  assert.equal((await answer({ 'Which colour?': 'Purple' })).status, 200);
+  assert.deepEqual((await (await reply).json()).hookSpecificOutput, {
+    hookEventName: 'PreToolUse',
+    permissionDecision: 'allow',
+    updatedInput: { ...input, answers: { 'Which colour?': 'Purple' } },
+  });
+});
+
 test('malformed input is rejected and never queued', async () => {
   assert.equal((await post('/hook', 'wrong', event('ls'))).status, 401);
   assert.equal((await post('/hook', HOOK, 'not json')).status, 400);
   assert.equal((await post('/hook', HOOK, 'null')).status, 400);
-  assert.equal((await post('/hook', HOOK, { hook_event_name: 'Stop' })).status, 400);
-  assert.equal((await decide('missing', 'maybe')).status, 400);
+  assert.equal((await post('/hook', HOOK, {})).status, 400);
+  assert.equal((await decide('missing', 'allow')).status, 409);
   assert.equal(app.pending.list().length, 0);
 });
 
@@ -124,39 +150,43 @@ test('a foreign Host header is refused', async () => {
   assert.equal(res.statusCode, 403);
 });
 
-test('the stream sends the list now and after each change', async () => {
-  const response = await fetch(`${base}/api/requests`, { headers: { Authorization: `Bearer ${UI}` } });
+test('the stream sends everything now and after changes', async () => {
+  const response = await fetch(`${base}/api/state`, { headers: { Authorization: `Bearer ${UI}` } });
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  assert.deepEqual(JSON.parse((await reader.read()).value), []);
+  assert.deepEqual(JSON.parse((await reader.read()).value), { requests: [], sessions: [] });
   const reply = ask('ls');
-  const [item] = JSON.parse((await reader.read()).value);
-  assert.equal(item.input.command, 'ls');
+  const { requests, sessions } = JSON.parse((await reader.read()).value);
+  assert.equal(requests[0].input.command, 'ls');
+  assert.equal(sessions[0].id, 's1');
   await reader.cancel();
-  await decide(item.id, 'allow');
+  await decide(requests[0].id, 'allow');
   await reply;
 });
 
-test('open-session uses the stored session and needs the page token', async () => {
+test('messages need the page token, and reach a waiting session', async () => {
+  const waiter = post('/wait', HOOK, { session_id: 's1', cwd: 'C:/demo' });
+  while (!app.sessions.list()[0]?.reachable) await once(app.sessions, 'change', { signal: AbortSignal.timeout(2000) });
+  const send = (body, token = UI) => post('/api/sessions/s1/messages', token, body);
+  assert.equal((await send({ text: 'hi', mode: 'queue' }, HOOK)).status, 401);
+  assert.equal((await send({ text: '  ', mode: 'queue' })).status, 400);
+  assert.equal((await send({ text: 'x'.repeat(8001), mode: 'queue' })).status, 413);
+  assert.equal((await send({ text: 'hi', mode: 'shout' })).status, 400);
+  assert.equal((await post('/api/sessions/other/messages', UI, { text: 'hi', mode: 'queue' })).status, 409);
+  assert.equal((await send({ text: ' hi ', mode: 'queue' })).status, 200);
+  assert.match((await (await waiter).json()).message, /from the user.*:\nhi$/);
+});
+
+test('opening a session needs the page token and a known session', async () => {
   const sessionId = '40faf39e-82e0-46ac-8ee6-ce427bfd9975';
   const opened = [];
   await app.close();
   await start({ openSession: async (target) => (opened.push(target), 'focused') });
-  const withSession = post('/hook', HOOK, { ...event('ls'), session_id: sessionId });
-  const [{ id, canOpenSession }] = await waitForCount(1);
-  assert.equal(canOpenSession, true);
-  assert.equal((await post(`/api/requests/${id}/open-session`, HOOK, {})).status, 401);
-  const response = await post(`/api/requests/${id}/open-session`, UI, { sessionId: 'other' });
-  assert.deepEqual(await response.json(), { result: 'focused' });
+  await post('/hook', HOOK, { hook_event_name: 'UserPromptSubmit', session_id: sessionId, cwd: 'C:/demo' });
+  await post('/hook', HOOK, { hook_event_name: 'UserPromptSubmit', session_id: 'mock', cwd: 'C:/demo' });
+  const open = (id, token = UI) => post(`/api/sessions/${id}/open`, token, {});
+  assert.equal((await open(sessionId, HOOK)).status, 401);
+  assert.equal((await open('gone')).status, 409);
+  assert.equal((await open('mock')).status, 400);
+  assert.deepEqual(await (await open(sessionId)).json(), { result: 'focused' });
   assert.deepEqual(opened, [{ sessionId, cwd: 'C:/demo' }]);
-  assert.equal(app.pending.list().length, 1, 'opening the session answers nothing');
-  assert.equal((await post('/api/requests/gone/open-session', UI, {})).status, 409);
-  await decide(id, 'deny');
-  await withSession;
-
-  const withoutSession = ask('ls');
-  const [other] = await waitForCount(1);
-  assert.equal(other.canOpenSession, false);
-  assert.equal((await post(`/api/requests/${other.id}/open-session`, UI, {})).status, 400);
-  await decide(other.id, 'deny');
-  await withoutSession;
 });

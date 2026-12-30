@@ -17,8 +17,11 @@ const PORT = 4591;
 const noTaskbar = process.argv.includes('--no-taskbar');
 const screenshot = process.argv.slice(2).find((argument) => !argument.startsWith('--'));
 const profile = await mkdtemp(join(tmpdir(), 'knock-smoke-'));
+const system = [process.env.SystemRoot + '\\System32', process.env.SystemRoot + '\\System32\\WindowsPowerShell\\v1.0'].join(';');
+const withoutPath = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'path'));
 const child = spawn(electron, ['--inspect=0', '.', `--user-data-dir=${profile}`], {
-  env: { ...process.env, KNOCK_PORT: String(PORT), ...(noTaskbar && { KNOCK_TASKBAR: 'off' }) },
+  // Without claude on the PATH, your own sessions stay out of the test.
+  env: { ...withoutPath, PATH: system, KNOCK_PORT: String(PORT), ...(noTaskbar && { KNOCK_TASKBAR: 'off' }) },
   stdio: ['ignore', 'inherit', 'pipe'],
 });
 const exited = new Promise((resolve) => child.once('exit', resolve));
@@ -42,14 +45,16 @@ async function until(check, what) {
 }
 
 const hookToken = await loadHookToken();
-const sendHook = async (tool_input) => {
-  const response = await fetch(`http://127.0.0.1:${PORT}/hook`, {
+const post = async (path, event) => {
+  const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${hookToken}` },
-    body: JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', cwd: 'C:/demo', tool_input }),
+    body: JSON.stringify({ cwd: 'C:/demo', ...event }),
   });
-  return (await response.json()).hookSpecificOutput?.decision.behavior ?? null;
+  return response.json();
 };
+const sendHook = async (tool_input) =>
+  (await post('/hook', { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input })).hookSpecificOutput?.decision.behavior ?? null;
 
 const ask = (tool_input) => {
   const reply = sendHook(tool_input);
@@ -113,12 +118,17 @@ try {
     await clickTapper(across);
     await until(visible, 'details opened');
   };
+  const hide = async () => {
+    assert.equal(await visible(), true, 'the panel stays open after an answer');
+    await inMain('popup.close();');
+    await until(async () => !(await visible()), 'panel hidden');
+  };
   const cardCount = (count) => until(async () => (await inPage('document.querySelectorAll("article").length')) === count, `${count} cards`);
 
   await until(() => inMain('return popup && !popup.webContents.isLoading();'), 'page loaded');
   // Without this, Electron shows an error box and waits for someone to close it.
   await inMain("process.on('uncaughtException', (error) => process.stderr.write('UNCAUGHT ' + error.stack + '\\n'));");
-  await until(async () => (await inPage('document.querySelector("#status").textContent')) === 'Nothing waiting', 'page connected');
+  await until(async () => (await inPage('document.querySelector("#status").textContent')) === '0 sessions', 'page connected');
   assert.equal(await visible(), false, 'hidden while nothing is waiting');
 
   // Click inside the page the moment a card appears, and again shortly after it is painted.
@@ -162,8 +172,9 @@ try {
   assert.equal(await visible(), true, 'clicks right after a request arrives are ignored');
   assert.deepEqual(
     await inMain('return { focused: popup.isFocused(), onTop: popup.isAlwaysOnTop() };'),
-    { focused: false, onTop: true },
+    { focused: true, onTop: true }, // so you can type, but no button is focused
   );
+  assert.equal(await inPage('document.activeElement === document.body'), true, 'no key can press a button');
   const { bounds, workArea, tapper } = await inMain(`return {
     bounds: popup.getBounds(), workArea: screen.getPrimaryDisplay().workArea,
     tapper: strip.isVisible() ? { ...strip.getBounds(), focused: strip.isFocused() } : null };`);
@@ -184,7 +195,7 @@ try {
   }
   await realClick('popup', 'button[data-behavior=allow]');
   assert.equal(await allowed, 'allow', 'allow is delivered');
-  await until(async () => !(await visible()), 'popup hidden after the last answer');
+  await hide();
 
   const first = ask({ command: 'first' });
   await cardCount(1);
@@ -212,7 +223,7 @@ try {
   await guardOver();
   await click('deny');
   assert.equal(await first, 'deny', 'first of two is denied');
-  await until(async () => !(await visible()), 'popup hidden again');
+  await hide();
 
   const denied = ask({ command: 'rm -rf /' });
   await cardCount(1);
@@ -220,6 +231,7 @@ try {
   await guardOver();
   await click('deny');
   assert.equal(await denied, 'deny', 'deny is delivered');
+  await hide();
 
   const long = ask({ command: `echo ${'a'.repeat(150)} && rm -rf /` });
   await cardCount(1);
@@ -233,7 +245,51 @@ try {
   assert.equal(await inPage('document.querySelectorAll("article").length'), 1, 'reviewing is not allowing');
   await click('allow');
   assert.equal(await long, 'allow', 'can be allowed once reviewed');
-  await until(async () => !(await visible()), 'popup hidden after the review');
+  await hide();
+
+  // A session: its command, a question, steering, and a prompt once it is idle.
+  const session = { session_id: 'demo-session' };
+  const tool = { ...session, tool_name: 'Bash', tool_use_id: 't1', tool_input: { command: 'npm run secret-build' } };
+  await post('/hook', { ...session, hook_event_name: 'UserPromptSubmit' });
+  await post('/hook', { ...tool, hook_event_name: 'PreToolUse' });
+  const panel = (selector) => inPage(`document.querySelector('section ${selector}')?.textContent`);
+  await until(async () => (await panel('.activity')) === 'npm run secret-build', 'the running command is shown');
+  assert.equal(await panel('.state'), 'Working');
+  assert.doesNotMatch(await tapperText(), /secret-build/, 'but Tapper does not show it');
+  const question = post('/hook', {
+    ...session, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_use_id: 't2',
+    tool_input: { questions: [{ question: 'Which colour?', options: [{ label: 'Red', description: 'Warm' }, { label: 'Blue', description: 'Cool' }] }] },
+  });
+  await cardCount(1);
+  await open();
+  await guardOver();
+  if (screenshot) {
+    const png = await inMain("return (await popup.webContents.capturePage()).toPNG().toString('base64');");
+    await writeFile(screenshot.replace('.png', '-session.png'), Buffer.from(png, 'base64'));
+  }
+  const type = async (selector, text) => {
+    await realClick('popup', selector);
+    await until(() => inPage(`document.activeElement === document.querySelector("${selector}")`), `${selector} takes focus`);
+    // Goes in as key presses, so this also proves that Enter sends.
+    await inMain(`for (const keyCode of ${JSON.stringify([...text])}) popup.webContents.sendInputEvent({ type: 'char', keyCode });
+      for (const type of ['keyDown', 'char', 'keyUp']) popup.webContents.sendInputEvent({ type, keyCode: 'Enter' });`);
+  };
+  await type('article input[type=text]', 'Purple');
+  assert.deepEqual((await question).hookSpecificOutput.updatedInput.answers, { 'Which colour?': 'Purple' });
+  await cardCount(0);
+  await type('section textarea', 'use tabs');
+  await until(async () => (await panel('.messages'))?.includes('use tabs'), 'the message is listed until Claude gets it');
+  assert.equal(await inPage('document.querySelector("section textarea").value'), '', 'the box is cleared');
+  const steered = await post('/hook', { ...tool, hook_event_name: 'PostToolUse' });
+  assert.match(steered.hookSpecificOutput.additionalContext, /use tabs$/);
+  await post('/hook', { ...session, hook_event_name: 'Stop', last_assistant_message: 'All done. Anything else?' });
+  const wake = post('/wait', session);
+  await until(async () => (await panel('.last')) === 'All done. Anything else?', "Claude's last message is shown");
+  await type('section textarea', 'ship it');
+  assert.match((await wake).message, /ship it$/);
+  await post('/hook', { ...session, hook_event_name: 'SessionEnd' });
+  await until(() => inPage('!document.querySelector("section")'), 'ended sessions disappear');
+  await hide();
 
   const waiting = ask({ command: 'ls' });
   await cardCount(1);
