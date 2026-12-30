@@ -9,6 +9,10 @@ import { fileURLToPath } from 'node:url';
 const RELAY = fileURLToPath(new URL('../hook/relay.js', import.meta.url));
 
 async function relay(reply, ...args) {
+  return relayFrom('cli', reply, ...args);
+}
+
+async function relayFrom(entrypoint, reply, ...args) {
   const server = createServer(async (req, res) => {
     const event = await text(req);
     reply?.(res, req.url, event);
@@ -17,7 +21,7 @@ async function relay(reply, ...args) {
   await once(server, 'listening');
   const { port } = server.address();
   if (!reply) await new Promise((resolve) => server.close(resolve));
-  const child = spawn(process.execPath, [RELAY, ...args], { env: { ...process.env, KNOCK_PORT: String(port) } });
+  const child = spawn(process.execPath, [RELAY, ...args], { env: { ...process.env, KNOCK_PORT: String(port), CLAUDE_CODE_ENTRYPOINT: entrypoint } });
   child.stdin.end('{"hook_event_name":"Stop"}');
   const [stdout, stderr, [code]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'exit')]);
   server.close();
@@ -45,4 +49,13 @@ test('a message for an idle session wakes it; being let go does not', async () =
   assert.deepEqual(woken, { stdout: '', stderr: 'go on', code: 2 });
   const released = await relay((res) => res.writeHead(204).end(), '--wait');
   assert.deepEqual(released, { stdout: '', stderr: '', code: 0 });
+});
+
+test('stays out of scripted runs, which would wait for it before they exit', async () => {
+  let asked = false;
+  const answer = () => (asked = true);
+  for (const args of [[], ['--wait']]) {
+    assert.deepEqual(await relayFrom('sdk-cli', answer, ...args), { stdout: '', stderr: '', code: 0 });
+  }
+  assert.equal(asked, false);
 });

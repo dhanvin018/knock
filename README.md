@@ -42,6 +42,8 @@ Click Tapper to see them. Those that need you come first.
 - Prompts sent to an idle session arrive as a note from you through Knock, not as typed input,
   so slash commands don't work.
 - Sessions without the hooks are view only.
+- You can also answer in the terminal. The card then goes away once the command has finished.
+- Knock stays out of scripted runs (`claude -p` and the Agent SDK).
 
 ## The popup
 
