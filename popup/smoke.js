@@ -21,7 +21,7 @@ const deadline = setTimeout(() => {
   console.error('Smoke test timed out');
   child.kill();
   process.exit(1);
-}, 45_000);
+}, 60_000);
 
 let stderr = '';
 child.stderr.on('data', (data) => (stderr += data));
@@ -61,6 +61,7 @@ try {
       const find = (view) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('?' + view));
       const popup = find('popup');
       const strip = find('strip');
+      const peek = find('peek');
       ${body}
     })()`;
     const id = ++nextId;
@@ -74,6 +75,14 @@ try {
   const inPage = (code) => inMain(`return popup.webContents.executeJavaScript(${JSON.stringify(code)});`);
   const click = (behavior) => inPage(`document.querySelector('button[data-behavior=${behavior}]').click()`);
   const visible = () => inMain('return popup?.isVisible();');
+  const screenState = () => inMain('return { popup: popup.isVisible(), peek: peek.isVisible(), strip: strip.isVisible() };');
+  const tapperText = () => inMain(`return (await Promise.all([peek, strip].map((w) =>
+    w.webContents.executeJavaScript('document.documentElement.outerHTML + document.title')))).join();`);
+  const clickTapper = () => inMain("return (strip.isVisible() ? strip : peek).webContents.executeJavaScript('document.querySelector(\"#tapper\").parentElement.click()');");
+  const open = async () => {
+    await clickTapper();
+    await until(visible, 'details opened');
+  };
   const cardCount = (count) => until(async () => (await inPage('document.querySelectorAll("article").length')) === count, `${count} cards`);
 
   await until(() => inMain('return popup && !popup.webContents.isLoading();'), 'page loaded');
@@ -101,10 +110,22 @@ try {
 
   const allowed = ask({ command: 'npm install left-pad', description: 'Install a package' });
   await cardCount(1);
-  await until(visible, 'popup shown');
+  await until(async () => (await screenState()).peek, 'Tapper popped up');
+  assert.equal(await visible(), false, 'details stay hidden when a request arrives');
+  await until(async () => (await inMain("return peek.webContents.executeJavaScript('document.title')")).includes('1'), 'Tapper knows');
+  assert.doesNotMatch(await tapperText(), /left-pad|Install a package|C:\/demo/, 'Tapper gives nothing away');
+  if (screenshot) {
+    const png = await inMain("return (await peek.webContents.capturePage()).toPNG().toString('base64');");
+    await writeFile(screenshot.replace('.png', '-peek.png'), Buffer.from(png, 'base64'));
+  }
+  await sleep(4000);
+  const rested = await screenState();
+  assert.equal(rested.popup, false, 'details stay hidden while Tapper waits');
+  assert.equal(rested.strip !== rested.peek, true, 'Tapper waits in exactly one place');
+  await open();
   await earlyClicks(2);
   await guardOver();
-  assert.equal(await visible(), true, 'clicks right after opening are ignored');
+  assert.equal(await visible(), true, 'clicks right after a request arrives are ignored');
   assert.deepEqual(
     await inMain('return { focused: popup.isFocused(), onTop: popup.isAlwaysOnTop() };'),
     { focused: false, onTop: true },
@@ -120,9 +141,7 @@ try {
     assert.ok(Math.abs(tapper.x - bounds.x) <= 1, 'Tapper lines up with the popup');
     assert.equal(tapper.focused, false, 'Tapper never takes focus');
   }
-  const tapperInHeader = await inPage('getComputedStyle(document.querySelector("#tapper")).display !== "none"');
-  assert.equal(tapperInHeader, tapper === null, 'Tapper is in exactly one place');
-  console.log(tapper ? 'Tapper is on the taskbar' : 'No room on the taskbar, Tapper is in the popup');
+  console.log(tapper ? 'Tapper is on the taskbar' : 'No room on the taskbar, Tapper waits above it');
   const fit = await inPage('({ content: document.documentElement.scrollHeight, view: innerHeight })');
   assert.ok(fit.content <= fit.view, `short request fits without scrolling: ${JSON.stringify(fit)}`);
   if (screenshot) {
@@ -135,7 +154,10 @@ try {
 
   const first = ask({ command: 'first' });
   await cardCount(1);
+  await open();
+  await inPage(`document.querySelector('button[data-behavior=allow]').click()`);
   await guardOver();
+  assert.equal(await inPage('document.querySelectorAll("article").length'), 1, 'a click right after opening is ignored');
   const before = await inMain('return popup.getBounds();');
   const second = ask({ command: 'second' });
   await cardCount(2);
@@ -154,22 +176,25 @@ try {
   await until(async () => !(await visible()), 'popup hidden again');
 
   const denied = ask({ command: 'rm -rf /' });
-  await until(visible, 'popup shown again');
   await cardCount(1);
+  await open();
   await guardOver();
   await click('deny');
   assert.equal(await denied, 'deny', 'deny is delivered');
 
-  const dismissed = ask({ command: 'ls' });
-  await until(visible, 'popup shown a third time');
+  const waiting = ask({ command: 'ls' });
+  await cardCount(1);
+  await guardOver();
+  await open();
   await inMain('popup.close();');
-  assert.equal(await dismissed, null, 'closing the popup gives no decision');
-
-  const quitting = ask({ command: 'ls' });
-  await until(visible, 'popup shown a fourth time');
+  await until(async () => !(await visible()), 'closing collapses the details');
+  await sleep(4000);
+  const kept = await screenState();
+  assert.ok(kept.strip || kept.peek, 'Tapper stays while a request is waiting');
+  assert.equal(await inPage('document.querySelectorAll("article").length'), 1, 'closing answers nothing');
   await inMain('setTimeout(() => app.quit(), 200);');
   socket.close(); // Node waits for an attached debugger before it exits
-  assert.equal(await quitting, null, 'quitting gives no decision');
+  assert.equal(await waiting, null, 'quitting gives no decision');
   assert.equal(await exited, 0, 'quits cleanly');
   assert.ok(!stderr.includes('UNCAUGHT'), stderr);
   console.log('Popup smoke test passed');

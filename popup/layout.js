@@ -7,6 +7,8 @@ const STRIP_WIDTH = 216;
 const STRIP_MIN_WIDTH = 120;
 const STRIP_INSET = 3;
 
+const PEEK = { width: 168, height: 132 };
+
 const right = (rect) => rect.x + rect.width;
 const bottom = (rect) => rect.y + rect.height;
 
@@ -26,6 +28,11 @@ export function stripBounds({ screen, taskbar }) {
   const width = Math.min(STRIP_WIDTH, next - GAP / 2 - start);
   if (width < STRIP_MIN_WIDTH) return null;
   return round({ x: start, y: bar.y + STRIP_INSET, width, height: bar.height - 2 * STRIP_INSET });
+}
+
+/** Tapper popping up: just above the taskbar, directly over the spot he shrinks into. */
+export function peekBounds({ workArea, strip }) {
+  return round({ x: strip?.x ?? workArea.x + GAP, y: bottom(workArea) - PEEK.height, ...PEEK });
 }
 
 /** Bottom left, above the taskbar and lined up with Tapper. Grows upward. */

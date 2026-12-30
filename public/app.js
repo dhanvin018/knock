@@ -6,10 +6,11 @@ if (location.hash.length > 1) {
   sessionStorage.setItem('token', location.hash.slice(1));
   history.replaceState(null, '', location.pathname + location.search);
 }
-// Desktop views: 'popup' shows the requests, 'strip' is only Tapper, for the taskbar.
-for (const view of ['popup', 'strip']) {
-  document.documentElement.classList.toggle(view, new URLSearchParams(location.search).has(view));
-}
+// Desktop views. 'popup' shows the requests. 'peek' and 'strip' are only Tapper, who must
+// not give away what Claude is asking, so they never put it in the page at all.
+const view = ['popup', 'peek', 'strip'].find((name) => new URLSearchParams(location.search).has(name));
+if (view) document.documentElement.classList.add(view);
+const showsRequests = view !== 'peek' && view !== 'strip';
 const headers = { Authorization: `Bearer ${sessionStorage.getItem('token') ?? ''}` };
 
 const statusLine = document.querySelector('#status');
@@ -87,6 +88,7 @@ function guardClicks() {
 
 /** Restart the animation, so every new request gets its own knock. */
 function knock() {
+  document.documentElement.classList.remove('collapsing');
   tapper.classList.remove('knocking');
   tapper.getBoundingClientRect(); // makes the browser notice the class was gone
   tapper.classList.add('knocking');
@@ -102,9 +104,9 @@ function render(requests) {
   }
   for (const request of requests) {
     if (cards.has(request.id)) continue;
-    const card = createCard(request);
+    const card = showsRequests ? createCard(request) : document.createElement('i');
     cards.set(request.id, card);
-    container.append(card);
+    if (showsRequests) container.append(card);
     // The popup grows upward, putting this card's buttons where the last one's were.
     guardClicks();
     knock();
@@ -112,6 +114,12 @@ function render(requests) {
   const count = requests.length;
   document.title = count ? `(${count}) Knock` : 'Knock';
   statusLine.textContent = count ? `${count} waiting for you` : 'Nothing waiting';
+}
+
+addEventListener('knock-opened', guardClicks);
+if (window.knockDesktop) {
+  if (!showsRequests) document.addEventListener('click', () => knockDesktop.toggle());
+  document.querySelector('#collapse').addEventListener('click', () => knockDesktop.toggle());
 }
 
 async function listen() {

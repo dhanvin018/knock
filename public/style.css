@@ -55,7 +55,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* Tapper: three raps, twice. */
 #tapper { width: 6rem; height: auto; flex: none; }
-.popup #tapper { width: 5rem; }
 .arm { transform-origin: 47px 58px; }
 .raps { opacity: 0; }
 .knocking .arm { animation: rap 0.26s ease-in-out 3, rap 0.26s ease-in-out 1.3s 3; }
@@ -78,10 +77,21 @@ button:disabled { opacity: 0.5; cursor: default; }
 .popup dd { max-height: 12rem; }
 
 /* Tapper on the taskbar. */
-.tapper-outside.popup #tapper { display: none; }
-.strip, .strip body { height: 100%; overflow: hidden; background: transparent; }
-.strip body { padding: 0; }
-.strip main, .strip h1 { display: none; }
+.popup #tapper, html:not(.popup) #collapse { display: none; }
+#collapse { min-height: 2rem; padding: 0 0.75rem; font-size: 0.875rem; }
+.strip, .peek { cursor: pointer; user-select: none; }
+.strip, .peek, .strip body, .peek body { height: 100%; overflow: hidden; background: transparent; }
+.strip body, .peek body { padding: 0; }
+.strip main, .strip h1, .peek main, .peek h1, .peek #status { display: none; }
 .strip header { height: 100%; margin: 0; padding: 0 0.75rem 0 0.25rem; gap: 0.5rem; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 .strip #tapper { width: auto; height: 100%; padding: 2px 0; }
 .strip #status { margin: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Tapper popping up, then shrinking into his spot on the taskbar. */
+.peek header { height: 100%; margin: 0; }
+.peek #tapper { width: 100%; height: 100%; padding: 4px; transform-origin: 15% 100%; }
+.peek #tapper.knocking { animation: pop-up 0.35s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.peek.collapsing #tapper { animation: collapse 0.35s ease-in forwards; }
+@keyframes pop-up { from { transform: translateY(100%); } }
+@keyframes collapse { to { transform: translateY(30%) scale(0.3); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .peek #tapper { animation: none !important; } }
