@@ -7,7 +7,7 @@ const STRIP_WIDTH = 216;
 const STRIP_MIN_WIDTH = 96;
 const STRIP_INSET = 3;
 
-const PEEK = { width: 168, height: 132 };
+export const PEEK = { width: 101, height: 79 }; // small, because he can pop up often
 
 const right = (rect) => rect.x + rect.width;
 const bottom = (rect) => rect.y + rect.height;

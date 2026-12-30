@@ -18,6 +18,16 @@ export function nextMode(mode, event) {
   }
 }
 
+export const COOLDOWN_MS = 30_000;
+
+/**
+ * Several busy sessions would keep Tapper popping up, so he does it at most once per cooldown.
+ * In between, only his number on the taskbar changes. Without a place there, he always pops up.
+ */
+export function mayPeek({ now, lastPeekAt, fitsOnTaskbar }) {
+  return !fitsOnTaskbar || now - lastPeekAt >= COOLDOWN_MS;
+}
+
 /** Full-screen apps, such as a video or a presentation, are never covered. */
 export function windowsFor({ mode, fitsOnTaskbar, waiting, fullScreen }) {
   if (mode === 'open') return fitsOnTaskbar ? ['popup', 'strip'] : ['popup'];

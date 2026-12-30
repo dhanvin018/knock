@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import electron from 'electron';
 import { loadHookToken } from '../src/config.js';
+import { COOLDOWN_MS } from './stage.js';
 
 const PORT = 4591;
 // --no-taskbar tests Tapper waiting above the taskbar, as he does when it is full.
@@ -151,6 +152,7 @@ try {
   const allowed = ask({ command: 'npm install left-pad', description: 'Install a package' });
   await cardCount(1);
   await until(async () => (await screenState()).peek, 'Tapper popped up');
+  const poppedUpAt = Date.now();
   assert.equal(await visible(), false, 'details stay hidden when a request arrives');
   await until(async () => (await inMain("return peek.webContents.executeJavaScript('document.title')")).includes('1'), 'Tapper knows');
   assert.doesNotMatch(await tapperText(), /left-pad|Install a package|C:\/demo/, 'Tapper gives nothing away');
@@ -158,6 +160,8 @@ try {
     const png = await inMain("return (await peek.webContents.capturePage()).toPNG().toString('base64');");
     await writeFile(screenshot.replace('.png', '-peek.png'), Buffer.from(png, 'base64'));
   }
+  const size = await inMain('return peek.getBounds();');
+  assert.ok(size.width <= 102 && size.height <= 80, `Tapper stays small: ${JSON.stringify(size)}`);
   await sleep(4000);
   const rested = await screenState();
   assert.equal(rested.popup, false, 'details stay hidden while Tapper waits');
@@ -203,7 +207,8 @@ try {
     document.querySelector('button[data-behavior=allow]').click();
     window.clickedOnOpen = true;
   }, 100), { once: true })`);
-  assert.equal((await screenState()).peek, true, 'this one is clicked while Tapper is still popped up');
+  // On the taskbar, a second request within 30 seconds only changes his number.
+  assert.deepEqual(await screenState(), { popup: false, peek: !tapper, strip: Boolean(tapper) });
   await open(0.03);
   await until(() => inPage('window.clickedOnOpen'), 'clicked as the details opened');
   await guardOver();
@@ -291,8 +296,10 @@ try {
   await until(() => inPage('!document.querySelector("section")'), 'ended sessions disappear');
   await hide();
 
+  if (tapper) await sleep(Math.max(0, poppedUpAt + COOLDOWN_MS + 500 - Date.now()));
   const waiting = ask({ command: 'ls' });
   await cardCount(1);
+  await until(async () => (await screenState()).peek, 'Tapper pops up again after the cooldown');
   await guardOver();
   await open();
   if ((await screenState()).strip) {
