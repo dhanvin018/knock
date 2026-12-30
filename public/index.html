@@ -40,15 +40,25 @@
             <path d="M75 45.5l2.6 1.2M76 49h2.8M75 52.5l2.4-1" stroke="#4b2f1f" stroke-width="1.2" stroke-linecap="round" />
           </g>
         </g>
-        <!-- Sound rings, and a word for each knock. -->
+        <!-- Sound rings -->
         <g fill="none" stroke="#e9b949" stroke-width="2" stroke-linecap="round">
           <path class="ring" d="M84 39a12 12 0 0 1 0 20" />
           <path class="ring wide" d="M90 33a20 20 0 0 1 0 32" />
         </g>
-        <g class="words" fill="#fbf3e4" stroke="#4a2b5e" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke" font-family="Georgia, serif" font-size="13" font-weight="700" font-style="italic">
-          <g transform="translate(73 21) rotate(-9)"><text class="word">knock</text></g>
-          <g transform="translate(73 82) rotate(7)"><text class="word second">knock</text></g>
+      </svg>
+      <!-- The pop-up: comic lettering, printed slightly out of register. Animated in style.css. -->
+      <svg id="shout" viewBox="0 0 120 94" aria-hidden="true">
+        <defs>
+          <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+            <circle cx="2.5" cy="2.5" r="1.35" fill="#e9b949" />
+          </pattern>
+        </defs>
+        <g class="burst">
+          <path d="M8 20L26 21L31 5L47 14L62 2L73 13L94 4L95 19L116 19L107 36L118 48L106 58L114 76L93 75L86 91L69 81L54 92L44 80L22 89L22 73L3 71L13 55L2 43L14 34Z" fill="#522d60" />
+          <path d="M8 20L26 21L31 5L47 14L62 2L73 13L94 4L95 19L116 19L107 36L118 48L106 58L114 76L93 75L86 91L69 81L54 92L44 80L22 89L22 73L3 71L13 55L2 43L14 34Z" fill="url(#dots)" opacity="0.55" />
         </g>
+        <g transform="translate(58 45) rotate(-7)"><g class="hit first"><text class="cyan" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text><text class="pink" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text><text class="ink" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text></g></g>
+        <g transform="translate(62 77) rotate(-3)"><g class="hit second"><text class="cyan" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text><text class="pink" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text><text class="ink" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text></g></g>
       </svg>
       <h1>Knock</h1>
       <p id="status" role="status">Connecting…</p>

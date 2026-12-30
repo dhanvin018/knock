@@ -46,12 +46,12 @@ Click Tapper to see them. Those that need you come first.
 ## The popup
 
 Tapper the otter doorman always stands on the taskbar next to the Widgets button. When
-something needs you, he pops up above it and knocks for three seconds, at most once every 30
-seconds. In between, only his number changes. If there is no room on
-the taskbar, he only appears, just above it, while something is waiting; the tray menu still
-opens the panel. He never covers a full-screen app.
+something needs you, "knock knock" pops up above him in comic lettering for three seconds, at
+most once every 30 seconds. In between, only his number changes. If there is no room for him on
+the taskbar, the words stay just above it while something is waiting; the tray menu still
+opens the panel. Neither ever covers a full-screen app.
 
-- **Private.** Tapper only shows a number. The details open when you click him, and "Hide" or
+- **Private.** You only see a number or "knock knock". The details open when you click either, and "Hide" or
   Alt+F4 collapses them again.
 - **Compact.** Requests are a scrolling list, newest first. Each shows Claude's description,
   the command or file, and a level: **Read only**, **Takes action** or **High risk**.

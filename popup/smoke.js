@@ -114,7 +114,7 @@ try {
     lastClick = `${stdout.trim()}; popup is process ${child.pid}`;
   };
   // 0.03 is the empty space beside him: clicks there must not fall through to other apps.
-  const clickTapper = (across) => realClick('(strip.isVisible() ? strip : peek)', '#tapper', across);
+  const clickTapper = (across) => realClick('(strip.isVisible() ? strip : peek)', 'header', across);
   const open = async (across) => {
     await clickTapper(across);
     await until(visible, 'details opened');
@@ -168,8 +168,10 @@ try {
   assert.equal(rested.strip !== rested.peek, true, 'Tapper waits in exactly one place');
   if (noTaskbar) assert.equal(rested.peek, true, 'above the taskbar');
   const seen = await inMain(`return (strip.isVisible() ? strip : peek).webContents.executeJavaScript(
-    '({ opacity: getComputedStyle(document.querySelector("#tapper")).opacity, width: document.querySelector("#tapper").getBoundingClientRect().width })');`);
-  assert.ok(seen.opacity === '1' && seen.width > 40, `Tapper can be seen while he waits: ${JSON.stringify(seen)}`);
+    '(() => { const shown = [...document.querySelectorAll("header svg")].filter((svg) => svg.getBoundingClientRect().width);' +
+    'return { id: shown.map((svg) => svg.id).join(), opacity: getComputedStyle(shown[0]).opacity, width: shown[0].getBoundingClientRect().width }; })()');`);
+  assert.ok(seen.opacity === '1' && seen.width > 40, `something can be seen while it waits: ${JSON.stringify(seen)}`);
+  assert.equal(seen.id, rested.strip ? 'tapper' : 'shout', 'Tapper on the taskbar, the words above it');
   await open();
   await earlyClicks(2);
   await guardOver();

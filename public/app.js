@@ -8,8 +8,9 @@ if (location.hash.length > 1) {
   sessionStorage.setItem('token', location.hash.slice(1));
   history.replaceState(null, '', location.pathname + location.search);
 }
-// Desktop views. 'popup' shows the requests. 'peek' and 'strip' are only Tapper, who must
-// not give away what Claude is asking, so they never put it in the page at all.
+// Desktop views. 'popup' shows the requests. 'peek' is only the words
+// "knock knock", and 'strip' only Tapper. They must not give away what Claude is asking,
+// so they never put it in the page at all.
 const view = ['popup', 'peek', 'strip'].find((name) => new URLSearchParams(location.search).has(name));
 if (view) document.documentElement.classList.add(view);
 const showsRequests = view !== 'peek' && view !== 'strip';
@@ -19,7 +20,7 @@ const statusLine = document.querySelector('#status');
 const looseRequests = document.querySelector('#requests'); // requests without a known session
 const sessionList = document.querySelector('#sessions');
 const clone = (id) => document.querySelector(id).content.firstElementChild.cloneNode(true);
-const tapper = document.querySelector('#tapper');
+const knocker = document.querySelector(view === 'peek' ? '#shout' : '#tapper');
 const cards = new Map();
 const panels = new Map();
 let guardUntil = 0;
@@ -286,9 +287,9 @@ function guardClicks() {
 /** Restart the animation, so every new request gets its own knock. */
 function knock() {
   document.documentElement.classList.remove('collapsing');
-  tapper.classList.remove('knocking');
-  tapper.getBoundingClientRect(); // makes the browser notice the class was gone
-  tapper.classList.add('knocking');
+  knocker.classList.remove('knocking');
+  knocker.getBoundingClientRect(); // makes the browser notice the class was gone
+  knocker.classList.add('knocking');
 }
 
 function render({ requests, sessions }) {
