@@ -1,0 +1,13 @@
+{
+  "name": "knock",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Answer Claude Code permission prompts from a local page",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/main.js",
+    "install-hook": "node scripts/install-hook.js",
+    "test": "node --test"
+  }
+}
