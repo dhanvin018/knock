@@ -152,7 +152,7 @@ function render(requests) {
   updateAges();
   const count = requests.length;
   document.title = count ? `(${count}) Knock` : 'Knock';
-  statusLine.textContent = count ? `${count} waiting for you` : 'Nothing waiting';
+  statusLine.textContent = count ? `${count} waiting` : 'Nothing waiting';
 }
 
 addEventListener('knock-opened', guardClicks);

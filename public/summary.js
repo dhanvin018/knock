@@ -2,7 +2,7 @@
 //
 // Claude Code sends no risk level, so Knock works one out. The rules only ever err
 // towards caution: a shell command is never "read", and anything unknown is "change".
-export const LEVELS = { read: 'Read only', change: 'Makes changes', high: 'High risk' };
+export const LEVELS = { read: 'Read only', change: 'Takes action', high: 'High risk' };
 
 const READ_ONLY_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'NotebookRead']);
 

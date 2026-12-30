@@ -32,7 +32,7 @@ taskbar, he waits just above it.
 - **Private.** Tapper only shows how many requests are waiting. The details and buttons
   open when you click him, and "Hide" or Alt+F4 collapses them again.
 - **Compact.** Requests are a scrolling list, newest first. Each shows Claude's description,
-  the command or file, and a level: **Read only**, **Makes changes** or **High risk**.
+  the command or file, and a level: **Read only**, **Takes action** or **High risk**.
 - **Nothing is cut off unseen.** If a card can't show the whole request, its button says
   "Review" and shows the rest before you can allow it.
 - It never takes keyboard focus, so a key you are typing can't press Allow.
@@ -48,7 +48,7 @@ Use `npm run mock-knock -- --several` for a mix of requests.
 ### Levels
 
 Claude Code doesn't send a risk level, so Knock works it out in `public/summary.js`. Shell
-commands are never "Read only", and anything unknown is "Makes changes". It is a hint based
+commands are never "Read only", and anything unknown is "Takes action". It is a hint based
 on patterns, and can miss dangerous commands, so read the command too.
 
 ## How it works
