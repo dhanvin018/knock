@@ -22,7 +22,7 @@ export const COOLDOWN_MS = 30_000;
 
 /**
  * Several busy sessions would keep Tapper popping up, so he does it at most once per cooldown.
- * In between, only his number on the taskbar changes. Without a place there, he always pops up.
+ * In between, he only slaps his tail on the taskbar. Without a place there, he always pops up.
  */
 export function mayPeek({ now, lastPeekAt, fitsOnTaskbar }) {
   return !fitsOnTaskbar || now - lastPeekAt >= COOLDOWN_MS;

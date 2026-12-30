@@ -114,10 +114,13 @@ try {
     lastClick = `${stdout.trim()}; popup is process ${child.pid}`;
   };
   // 0.03 is the empty space beside him: clicks there must not fall through to other apps.
-  const clickTapper = (across) => realClick('(strip.isVisible() ? strip : peek)', '#tapper', across);
+  const clickTapper = (across) => realClick('(strip.isVisible() ? strip : peek)', 'header', across);
   const open = async (across) => {
+    await inMain(`for (const w of [peek, strip]) await w.webContents.executeJavaScript(
+      'window.seen ??= (() => { const seen = []; for (const type of ["mousedown", "mouseup"]) addEventListener(type, () => seen.push(type), true); return seen; })(); seen.length = 0');`);
     await clickTapper(across);
-    await until(visible, 'details opened');
+    const received = await inMain(`return (await Promise.all([peek, strip].map((w) => w.webContents.executeJavaScript('seen.join()')))).join(' / ');`);
+    await until(visible, `details opened; peek / strip received: ${received}; now ${JSON.stringify(await screenState())}`);
   };
   const hide = async () => {
     assert.equal(await visible(), true, 'the panel stays open after an answer');
@@ -168,8 +171,10 @@ try {
   assert.equal(rested.strip !== rested.peek, true, 'Tapper waits in exactly one place');
   if (noTaskbar) assert.equal(rested.peek, true, 'above the taskbar');
   const seen = await inMain(`return (strip.isVisible() ? strip : peek).webContents.executeJavaScript(
-    '({ opacity: getComputedStyle(document.querySelector("#tapper")).opacity, width: document.querySelector("#tapper").getBoundingClientRect().width })');`);
-  assert.ok(seen.opacity === '1' && seen.width > 40, `Tapper can be seen while he waits: ${JSON.stringify(seen)}`);
+    '(() => { const shown = [...document.querySelectorAll("header svg")].filter((svg) => svg.getBoundingClientRect().width);' +
+    'return { id: shown.map((svg) => svg.id).join(), opacity: getComputedStyle(shown[0]).opacity, width: shown[0].getBoundingClientRect().width }; })()');`);
+  assert.ok(seen.opacity === '1' && seen.width > 40, `something can be seen while it waits: ${JSON.stringify(seen)}`);
+  assert.equal(seen.id, rested.strip ? 'tapper' : 'shout', 'Tapper on the taskbar, the words above it');
   await open();
   await earlyClicks(2);
   await guardOver();
@@ -207,7 +212,7 @@ try {
     document.querySelector('button[data-behavior=allow]').click();
     window.clickedOnOpen = true;
   }, 100), { once: true })`);
-  // On the taskbar, a second request within 30 seconds only changes his number.
+  // On the taskbar, a second request within 30 seconds only makes him slap his tail.
   assert.deepEqual(await screenState(), { popup: false, peek: !tapper, strip: Boolean(tapper) });
   await open(0.03);
   await until(() => inPage('window.clickedOnOpen'), 'clicked as the details opened');
@@ -328,8 +333,8 @@ try {
   const screenHeight = await inMain('return screen.getPrimaryDisplay().workArea.height;');
   assert.ok(list.view <= screenHeight * 0.6 + 4, `a long list stays compact: ${JSON.stringify(list)}`);
   const label = await inMain(`return strip.isVisible() && strip.webContents.executeJavaScript(
-    '(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.querySelector("#status"))');`);
-  if (tapper) assert.equal(label, true, "Tapper's label is not cut off");
+    '({ text: document.body.innerText.trim(), waiting: document.documentElement.classList.contains("waiting") })');`);
+  if (tapper) assert.deepEqual(label, { text: '', waiting: true }, 'Tapper is only a picture, marked while you are needed');
   assert.ok(list.scrolled > 0 && list.content > list.view, 'and scrolls');
   assert.equal(list.headerTop, 0, 'under a fixed header');
   assert.ok(list.cardHeight <= 95, `with compact cards: ${list.cardHeight}`);

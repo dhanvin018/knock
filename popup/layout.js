@@ -3,8 +3,7 @@ export const POPUP_WIDTH = 446;
 const MIN_POPUP_HEIGHT = 80;
 const MAX_SCREEN_SHARE = 0.6;
 const GAP = 8;
-const STRIP_WIDTH = 216;
-const STRIP_MIN_WIDTH = 96;
+const STRIP_WIDTH = 76; // just Tapper
 const STRIP_INSET = 3;
 
 export const PEEK = { width: 101, height: 79 }; // small, because he can pop up often
@@ -25,9 +24,8 @@ export function stripBounds({ screen, taskbar }) {
   const start = right(widgets) + GAP / 2;
   // Only buttons right of Widgets matter; tolerate a pixel or two of rounding.
   const next = Math.min(right(bar), ...buttons.filter((b) => b.x >= right(widgets) - 2).map((b) => b.x));
-  const width = Math.min(STRIP_WIDTH, next - GAP / 2 - start);
-  if (width < STRIP_MIN_WIDTH) return null;
-  return round({ x: start, y: bar.y + STRIP_INSET, width, height: bar.height - 2 * STRIP_INSET });
+  if (next - GAP / 2 - start < STRIP_WIDTH) return null;
+  return round({ x: start, y: bar.y + STRIP_INSET, width: STRIP_WIDTH, height: bar.height - 2 * STRIP_INSET });
 }
 
 /** Tapper popping up: just above the taskbar, directly over the spot he shrinks into. */

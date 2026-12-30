@@ -34,7 +34,7 @@ async function start() {
   const popup = createWindow({ width: POPUP_WIDTH, title: 'Knock' });
   // Tapper's two windows never show, or even contain, what Claude is asking.
   const peek = createWindow({ ...PEEK, title: 'Tapper', transparent: true, focusable: false });
-  const strip = createWindow({ width: 216, title: 'Tapper', transparent: true, focusable: false });
+  const strip = createWindow({ width: 76, title: 'Tapper', transparent: true, focusable: false });
   const tray = new Tray(ICON);
 
   let closing = false; // once true, the windows may be gone, so nothing may touch them
