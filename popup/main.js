@@ -1,12 +1,17 @@
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, Menu, screen, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, Tray } from 'electron';
 import { loadHookToken, newToken, PORT } from '../src/config.js';
 import { createApp } from '../src/server.js';
-import { POPUP_WIDTH, popupBounds, stripBounds } from './layout.js';
+import { peekBounds, POPUP_WIDTH, popupBounds, stripBounds } from './layout.js';
+import { nextMode } from './stage.js';
 import { readTaskbar } from './taskbar.js';
 
 const RAISE_MS = 500;
+const PEEK_MS = 3000;
+const COLLAPSE_MS = 350; // matches the animation in style.css
+const DOUBLE_CLICK_MS = 500;
 const ICON = fileURLToPath(new URL('./icon.png', import.meta.url));
+const PRELOAD = fileURLToPath(new URL('./preload.cjs', import.meta.url));
 
 if (app.requestSingleInstanceLock()) {
   app.whenReady().then(start).catch(fail);
@@ -24,32 +29,62 @@ async function start() {
 
   const answerInTerminal = () => knock.pending.settleAll(null);
   const popup = createWindow({ width: POPUP_WIDTH, title: 'Knock' });
+  // Tapper's two windows never show, or even contain, what Claude is asking.
+  const peek = createWindow({ width: 168, title: 'Tapper', transparent: true, focusable: false });
   const strip = createWindow({ width: 216, title: 'Tapper', transparent: true, focusable: false });
-  // Alt+F4 means "not here", never "allow" and never "quit".
-  for (const window of [popup, strip]) {
-    window.on('close', (event) => {
-      event.preventDefault();
-      answerInTerminal();
-    });
-  }
   const tray = new Tray(ICON);
 
   let closing = false; // once true, the windows may be gone, so nothing may touch them
+  let mode = 'hidden';
+  let known = new Set();
   let taskbar = null;
   let contentHeight = 0;
+  let lastToggle = 0;
+  const timers = [];
 
+  const runIn = (window, code) => window.webContents.executeJavaScript(code).catch(() => {});
+
+  /** Positions every window and shows the ones this mode needs. */
   function place() {
     if (closing) return;
     const { bounds, workArea } = screen.getPrimaryDisplay(); // the one with the Widgets button
     const tapper = stripBounds({ screen: bounds, taskbar });
     popup.setBounds(popupBounds({ workArea, strip: tapper, contentHeight }));
-    // Tapper stands on the taskbar if there is room, otherwise in the popup's header.
-    popup.webContents
-      .executeJavaScript(`document.documentElement.classList.toggle('tapper-outside', ${tapper !== null})`)
-      .catch(() => {});
+    peek.setBounds(peekBounds({ workArea, strip: tapper }));
     if (tapper) strip.setBounds(tapper);
-    if (tapper && popup.isVisible()) strip.showInactive();
-    else strip.hide();
+
+    // Without room on the taskbar, Tapper waits just above it instead.
+    const shown = {
+      hidden: [],
+      peek: [peek],
+      resting: [tapper ? strip : peek],
+      open: tapper ? [popup, strip] : [popup],
+    }[mode];
+    for (const window of [popup, peek, strip]) {
+      // showInactive, not show: taking focus would let a key you are typing press a button.
+      if (!shown.includes(window)) window.hide();
+      else if (!window.isVisible()) window.showInactive();
+    }
+  }
+
+  function send(event) {
+    if (closing) return;
+    const previous = mode;
+    mode = nextMode(mode, event);
+    if (event === 'arrived' && mode === 'peek') startPeek();
+    // The buttons may open right under the cursor that just clicked Tapper.
+    if (mode === 'open' && previous !== 'open') runIn(popup, "dispatchEvent(new Event('knock-opened'))");
+    place();
+  }
+
+  function startPeek() {
+    timers.splice(0).forEach(clearTimeout);
+    timers.push(
+      setTimeout(() => {
+        if (mode === 'peek' && taskbar) runIn(peek, "document.documentElement.classList.add('collapsing')");
+      }, PEEK_MS),
+      setTimeout(() => send('peek-over'), PEEK_MS + COLLAPSE_MS),
+    );
   }
 
   async function refreshTaskbar() {
@@ -60,34 +95,51 @@ async function start() {
     place();
   }
 
+  function toggle() {
+    // A double-click on Tapper means one click, not open and close again.
+    if (Date.now() - lastToggle < DOUBLE_CLICK_MS) return;
+    lastToggle = Date.now();
+    send('toggle');
+  }
+
   function update() {
-    const count = knock.pending.list().length;
+    const ids = knock.pending.list().map((request) => request.id);
+    const arrived = ids.some((id) => !known.has(id));
+    known = new Set(ids);
+    const count = ids.length;
     tray.setToolTip(count ? `Knock: ${count} waiting` : 'Knock: nothing waiting');
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: count ? `${count} waiting` : 'Nothing waiting', enabled: false },
+        { label: 'Show or hide requests', enabled: count > 0, click: toggle },
         { label: 'Answer in the terminal instead', enabled: count > 0, click: answerInTerminal },
         { type: 'separator' },
         { label: 'Quit Knock', click: () => app.quit() },
       ]),
     );
     if (count === 0) {
-      popup.hide();
-      strip.hide();
-    } else if (!popup.isVisible()) {
-      // showInactive, not show: taking focus would let a key you are typing press a button.
-      popup.showInactive();
-      place();
+      send('empty');
+    } else if (arrived) {
+      send('arrived');
       refreshTaskbar(); // buttons move as apps open and close
     }
   }
 
+  ipcMain.on('toggle', toggle);
+  for (const window of [popup, peek, strip]) {
+    // Alt+F4 collapses the requests. It never allows, drops or quits anything.
+    window.on('close', (event) => {
+      event.preventDefault();
+      if (mode === 'open') send('toggle');
+    });
+  }
   popup.webContents.on('preferred-size-changed', (_event, size) => {
     contentHeight = size.height;
     place();
   });
   await Promise.all([
     popup.loadURL(`http://127.0.0.1:${PORT}/?popup#${uiToken}`),
+    peek.loadURL(`http://127.0.0.1:${PORT}/?peek#${uiToken}`),
     strip.loadURL(`http://127.0.0.1:${PORT}/?strip#${uiToken}`),
   ]);
   await refreshTaskbar();
@@ -102,6 +154,7 @@ async function start() {
     closing = true;
     event.preventDefault();
     clearInterval(raise);
+    timers.forEach(clearTimeout);
     knock.pending.off('change', update);
     await knock.close(); // waiting requests go back to the terminal
     app.exit(0);
@@ -121,6 +174,7 @@ function createWindow(options) {
     alwaysOnTop: true,
     icon: ICON,
     webPreferences: {
+      preload: PRELOAD,
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,

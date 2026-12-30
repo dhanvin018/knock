@@ -24,16 +24,17 @@ contains a token, so keep it out of git. To uninstall, delete the
 
 ## The popup
 
-It opens at the bottom left of your main screen and hides when nothing is waiting.
-Tapper, the otter doorman, stands on the taskbar next to the Widgets button, or in the
-popup if there is no room there. He knocks each time a request arrives, unless your system is
-set to reduce motion.
+When a request arrives, Tapper the otter doorman pops up at the bottom left of your main
+screen and knocks. After three seconds he shrinks into a spot on the taskbar next to the
+Widgets button, and stays there until nothing is waiting. If there is no room on the
+taskbar, he waits just above it.
 
+- **Private.** Tapper only shows how many requests are waiting. The details and buttons
+  open when you click him, and "Hide" or Alt+F4 collapses them again.
 - It never takes keyboard focus, so a key you are typing can't press Allow.
-- It ignores clicks for 0.6 seconds after a request appears, in case a button lands under
-  your cursor.
-- Alt+F4, or "Answer in the terminal instead" in the tray menu, sends every waiting
-  request back to the terminal. Quit from the tray menu.
+- It ignores clicks for 0.6 seconds after a request appears or the details open, in case
+  a button lands under your cursor.
+- The tray menu can send every waiting request back to the terminal, or quit.
 
 To see it without Claude Code, run `npm run mock-knock` while Knock is running. It sends
 a pretend request and prints your answer. Nothing is executed.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { popupBounds, stripBounds } from '../popup/layout.js';
+import { peekBounds, popupBounds, stripBounds } from '../popup/layout.js';
 
 const rect = (x, y, width, height) => ({ x, y, width, height });
 const screen = rect(0, 0, 1536, 864);
@@ -57,4 +57,12 @@ test('the popup stays on screen for huge requests and offset displays', () => {
   assert.equal(popup.x, -1912);
   assert.equal(popup.height, 750);
   assert.ok(popup.y >= offset.y);
+});
+
+test('Tapper pops up at the bottom left, over the spot he shrinks into', () => {
+  const strip = stripBounds({ screen, taskbar });
+  const peek = peekBounds({ workArea, strip });
+  assert.equal(peek.x, strip.x);
+  assert.equal(peek.y + peek.height, 816);
+  assert.equal(peekBounds({ workArea, strip: null }).x, 8);
 });
