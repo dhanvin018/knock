@@ -46,7 +46,8 @@ Click Tapper to see them. Those that need you come first.
 ## The popup
 
 Tapper the otter doorman always stands on the taskbar next to the Widgets button. When
-something needs you, he pops up above it and knocks for three seconds. If there is no room on
+something needs you, he pops up above it and knocks for three seconds, at most once every 30
+seconds. In between, only his number changes. If there is no room on
 the taskbar, he only appears, just above it, while something is waiting; the tray menu still
 opens the panel. He never covers a full-screen app.
 

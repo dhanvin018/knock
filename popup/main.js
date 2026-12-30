@@ -4,7 +4,7 @@ import { loadHookToken, newToken, PORT } from '../src/config.js';
 import { createApp } from '../src/server.js';
 import { listSessions, openSession } from '../src/session/open.js';
 import { PEEK, peekBounds, POPUP_WIDTH, popupBounds, stripBounds } from './layout.js';
-import { nextMode, windowsFor } from './stage.js';
+import { mayPeek, nextMode, windowsFor } from './stage.js';
 import { watchTaskbar } from './taskbar.js';
 
 const RAISE_MS = 500;
@@ -45,6 +45,7 @@ async function start() {
   let contentHeight = 0;
   let fitsOnTaskbar = false;
   let lastToggle = 0;
+  let lastPeekAt = -Infinity;
   let traySummary = '';
   const timers = [];
   const windows = { popup, peek, strip };
@@ -86,6 +87,7 @@ async function start() {
   }
 
   function startPeek() {
+    if (!fullScreen) lastPeekAt = Date.now(); // behind a full-screen app nobody saw him
     timers.splice(0).forEach(clearTimeout);
     timers.push(
       // Shrinking leaves him invisible, so only do it when the taskbar takes over.
@@ -130,7 +132,7 @@ async function start() {
     const arrived = ids.some((id) => !known.has(id));
     known = new Set(ids);
     updateTray();
-    if (arrived) send('arrived');
+    if (arrived && mayPeek({ now: Date.now(), lastPeekAt, fitsOnTaskbar })) send('arrived');
     else if (ids.length === 0) send('answered');
     else place();
   }
