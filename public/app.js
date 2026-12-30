@@ -12,6 +12,7 @@ const headers = { Authorization: `Bearer ${sessionStorage.getItem('token') ?? ''
 const statusLine = document.querySelector('#status');
 const container = document.querySelector('#requests');
 const template = document.querySelector('#card');
+const tapper = document.querySelector('#tapper');
 const cards = new Map();
 let guardUntil = 0;
 
@@ -66,6 +67,13 @@ async function decide(id, behavior, card) {
   }
 }
 
+/** Restart the animation, so every new request gets its own knock. */
+function knock() {
+  tapper.classList.remove('knocking');
+  tapper.getBoundingClientRect(); // makes the browser notice the class was gone
+  tapper.classList.add('knocking');
+}
+
 function render(requests) {
   const ids = new Set(requests.map((request) => request.id));
   for (const [id, card] of cards) {
@@ -81,6 +89,7 @@ function render(requests) {
     const card = createCard(request);
     cards.set(request.id, card);
     container.append(card);
+    knock();
   }
   const count = requests.length;
   document.title = count ? `(${count}) Knock` : 'Knock';

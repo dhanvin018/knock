@@ -25,6 +25,8 @@ contains a token, so keep it out of git. To uninstall, delete the
 ## The popup
 
 It opens at the top of the screen your mouse is on, and hides when nothing is waiting.
+Tapper, the otter doorman, knocks each time a request arrives, unless your system is
+set to reduce motion.
 
 - It never takes keyboard focus, so a key you are typing can't press Allow.
 - It ignores clicks for 0.6 seconds after opening, in case it lands under your cursor.
