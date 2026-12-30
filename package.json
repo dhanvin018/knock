@@ -11,6 +11,7 @@
     "start": "node src/main.js",
     "popup": "electron .",
     "install-hook": "node scripts/install-hook.js",
+    "mock-knock": "node scripts/mock-knock.js",
     "test": "node --test",
     "test:popup": "node popup/smoke.js"
   },

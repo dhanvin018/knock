@@ -24,14 +24,19 @@ contains a token, so keep it out of git. To uninstall, delete the
 
 ## The popup
 
-It opens at the top of the screen your mouse is on, and hides when nothing is waiting.
-Tapper, the otter doorman, knocks each time a request arrives, unless your system is
+It opens at the bottom left of your main screen and hides when nothing is waiting.
+Tapper, the otter doorman, stands on the taskbar next to the Widgets button, or in the
+popup if there is no room there. He knocks each time a request arrives, unless your system is
 set to reduce motion.
 
 - It never takes keyboard focus, so a key you are typing can't press Allow.
-- It ignores clicks for 0.6 seconds after opening, in case it lands under your cursor.
+- It ignores clicks for 0.6 seconds after a request appears, in case a button lands under
+  your cursor.
 - Alt+F4, or "Answer in the terminal instead" in the tray menu, sends every waiting
   request back to the terminal. Quit from the tray menu.
+
+To see it without Claude Code, run `npm run mock-knock` while Knock is running. It sends
+a pretend request and prints your answer. Nothing is executed.
 
 ## How it works
 
@@ -59,6 +64,6 @@ They don't protect you from malware already running under your account.
 ## Test
 
 ```sh
-npm test             # server
+npm test             # server and popup layout
 npm run test:popup   # opens the real popup for a few seconds
 ```

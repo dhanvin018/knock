@@ -6,7 +6,10 @@ if (location.hash.length > 1) {
   sessionStorage.setItem('token', location.hash.slice(1));
   history.replaceState(null, '', location.pathname + location.search);
 }
-document.documentElement.classList.toggle('popup', new URLSearchParams(location.search).has('popup'));
+// Desktop views: 'popup' shows the requests, 'strip' is only Tapper, for the taskbar.
+for (const view of ['popup', 'strip']) {
+  document.documentElement.classList.toggle(view, new URLSearchParams(location.search).has(view));
+}
 const headers = { Authorization: `Bearer ${sessionStorage.getItem('token') ?? ''}` };
 
 const statusLine = document.querySelector('#status');
@@ -40,14 +43,15 @@ function createCard(request) {
   }
 
   for (const button of card.querySelectorAll('button')) {
-    button.addEventListener('click', () => decide(request.id, button.dataset.behavior, card));
+    button.addEventListener('click', (event) => {
+      // Cards just moved, or the popup just opened: this click may be meant for something else.
+      if (event.timeStamp >= guardUntil) decide(request.id, button.dataset.behavior, card);
+    });
   }
   return card;
 }
 
 async function decide(id, behavior, card) {
-  // Cards move up when one leaves; without this a double-click could answer the next one.
-  if (performance.now() < guardUntil) return;
   const buttons = card.querySelectorAll('button');
   const error = card.querySelector('.error');
   buttons.forEach((button) => (button.disabled = true));
@@ -67,6 +71,20 @@ async function decide(id, behavior, card) {
   }
 }
 
+/**
+ * Ignore clicks until the new layout has been on screen for a moment. Counting starts
+ * when it is painted, not when the data arrives: a window that is just opening, or a
+ * background tab, can take much longer than the guard to show anything.
+ */
+function guardClicks() {
+  guardUntil = Infinity;
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      guardUntil = performance.now() + CLICK_GUARD_MS;
+    }),
+  );
+}
+
 /** Restart the animation, so every new request gets its own knock. */
 function knock() {
   tapper.classList.remove('knocking');
@@ -80,15 +98,15 @@ function render(requests) {
     if (ids.has(id)) continue;
     card.remove();
     cards.delete(id);
-    guardUntil = performance.now() + CLICK_GUARD_MS;
+    guardClicks();
   }
-  // The popup may have just opened under a cursor that was about to click something else.
-  if (cards.size === 0 && requests.length) guardUntil = performance.now() + CLICK_GUARD_MS;
   for (const request of requests) {
     if (cards.has(request.id)) continue;
     const card = createCard(request);
     cards.set(request.id, card);
     container.append(card);
+    // The popup grows upward, putting this card's buttons where the last one's were.
+    guardClicks();
     knock();
   }
   const count = requests.length;

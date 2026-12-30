@@ -57,8 +57,10 @@ try {
   };
   const inMain = async (body) => {
     const expression = `(async () => {
-      const { app, BrowserWindow } = process.getBuiltinModule('module').createRequire(process.cwd() + '/')('electron');
-      const popup = BrowserWindow.getAllWindows()[0];
+      const { app, BrowserWindow, screen } = process.getBuiltinModule('module').createRequire(process.cwd() + '/')('electron');
+      const find = (view) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('?' + view));
+      const popup = find('popup');
+      const strip = find('strip');
       ${body}
     })()`;
     const id = ++nextId;
@@ -75,19 +77,52 @@ try {
   const cardCount = (count) => until(async () => (await inPage('document.querySelectorAll("article").length')) === count, `${count} cards`);
 
   await until(() => inMain('return popup && !popup.webContents.isLoading();'), 'page loaded');
+  // Without this, Electron shows an error box and waits for someone to close it.
+  await inMain("process.on('uncaughtException', (error) => process.stderr.write('UNCAUGHT ' + error.stack + '\\n'));");
   await until(async () => (await inPage('document.querySelector("#status").textContent')) === 'Nothing waiting', 'page connected');
   assert.equal(await visible(), false, 'hidden while nothing is waiting');
+
+  // Click inside the page the moment a card appears, and again shortly after it is painted.
+  await inPage(`{
+    window.earlyClicks = 0;
+    const clickNewest = () => {
+      [...document.querySelectorAll('button[data-behavior=allow]')].at(-1)?.click();
+      window.earlyClicks++;
+    };
+    window.earlyClicker = new MutationObserver((changes) => {
+      if (!changes.some((change) => change.addedNodes.length)) return;
+      clickNewest();
+      requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(clickNewest, 200)));
+    });
+    earlyClicker.observe(document.querySelector('#requests'), { childList: true });
+  }`);
+  const earlyClicks = (count) => until(async () => (await inPage('window.earlyClicks')) === count, `${count} early clicks`);
+  const guardOver = () => sleep(800);
 
   const allowed = ask({ command: 'npm install left-pad', description: 'Install a package' });
   await cardCount(1);
   await until(visible, 'popup shown');
-  await click('allow'); // inside the click guard, so it must not count
-  await sleep(700);
-  assert.equal(await visible(), true, 'a click right after opening is ignored');
+  await earlyClicks(2);
+  await guardOver();
+  assert.equal(await visible(), true, 'clicks right after opening are ignored');
   assert.deepEqual(
     await inMain('return { focused: popup.isFocused(), onTop: popup.isAlwaysOnTop() };'),
     { focused: false, onTop: true },
   );
+  const { bounds, workArea, tapper } = await inMain(`return {
+    bounds: popup.getBounds(), workArea: screen.getPrimaryDisplay().workArea,
+    tapper: strip.isVisible() ? { ...strip.getBounds(), focused: strip.isFocused() } : null };`);
+  const bottomGap = workArea.y + workArea.height - (bounds.y + bounds.height);
+  assert.ok(bottomGap >= 0 && bottomGap <= 12, `sits just above the taskbar: ${bottomGap}`);
+  assert.ok(bounds.x - workArea.x < workArea.width / 4, `on the left: ${bounds.x}`);
+  if (tapper) {
+    assert.ok(tapper.y >= workArea.y + workArea.height, 'Tapper is on the taskbar, not over the desktop');
+    assert.ok(Math.abs(tapper.x - bounds.x) <= 1, 'Tapper lines up with the popup');
+    assert.equal(tapper.focused, false, 'Tapper never takes focus');
+  }
+  const tapperInHeader = await inPage('getComputedStyle(document.querySelector("#tapper")).display !== "none"');
+  assert.equal(tapperInHeader, tapper === null, 'Tapper is in exactly one place');
+  console.log(tapper ? 'Tapper is on the taskbar' : 'No room on the taskbar, Tapper is in the popup');
   const fit = await inPage('({ content: document.documentElement.scrollHeight, view: innerHeight })');
   assert.ok(fit.content <= fit.view, `short request fits without scrolling: ${JSON.stringify(fit)}`);
   if (screenshot) {
@@ -95,15 +130,35 @@ try {
     await writeFile(screenshot, Buffer.from(png, 'base64'));
   }
   await click('allow');
-  assert.equal(await allowed, 'allow');
+  assert.equal(await allowed, 'allow', 'allow is delivered');
   await until(async () => !(await visible()), 'popup hidden after the last answer');
+
+  const first = ask({ command: 'first' });
+  await cardCount(1);
+  await guardOver();
+  const before = await inMain('return popup.getBounds();');
+  const second = ask({ command: 'second' });
+  await cardCount(2);
+  await earlyClicks(6);
+  await guardOver();
+  assert.equal(await inPage('document.querySelectorAll("article").length'), 2, 'clicks as a request arrives are ignored');
+  const after = await inMain('return popup.getBounds();');
+  assert.ok(after.height > before.height, 'grows for a second request');
+  assert.ok(Math.abs(after.y + after.height - before.y - before.height) <= 1, 'grows upward');
+  await click('deny');
+  assert.equal(await first, 'deny', 'first of two is denied');
+  await cardCount(1);
+  await guardOver();
+  await click('allow');
+  assert.equal(await second, 'allow', 'second of two is allowed');
+  await until(async () => !(await visible()), 'popup hidden again');
 
   const denied = ask({ command: 'rm -rf /' });
   await until(visible, 'popup shown again');
   await cardCount(1);
-  await sleep(700);
+  await guardOver();
   await click('deny');
-  assert.equal(await denied, 'deny');
+  assert.equal(await denied, 'deny', 'deny is delivered');
 
   const dismissed = ask({ command: 'ls' });
   await until(visible, 'popup shown a third time');
@@ -115,7 +170,8 @@ try {
   await inMain('setTimeout(() => app.quit(), 200);');
   socket.close(); // Node waits for an attached debugger before it exits
   assert.equal(await quitting, null, 'quitting gives no decision');
-  assert.equal(await exited, 0);
+  assert.equal(await exited, 0, 'quits cleanly');
+  assert.ok(!stderr.includes('UNCAUGHT'), stderr);
   console.log('Popup smoke test passed');
 } finally {
   clearTimeout(deadline);
