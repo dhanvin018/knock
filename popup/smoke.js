@@ -116,8 +116,11 @@ try {
   // 0.03 is the empty space beside him: clicks there must not fall through to other apps.
   const clickTapper = (across) => realClick('(strip.isVisible() ? strip : peek)', 'header', across);
   const open = async (across) => {
+    await inMain(`for (const w of [peek, strip]) await w.webContents.executeJavaScript(
+      'window.seen ??= (() => { const seen = []; for (const type of ["mousedown", "mouseup"]) addEventListener(type, () => seen.push(type), true); return seen; })(); seen.length = 0');`);
     await clickTapper(across);
-    await until(visible, 'details opened');
+    const received = await inMain(`return (await Promise.all([peek, strip].map((w) => w.webContents.executeJavaScript('seen.join()')))).join(' / ');`);
+    await until(visible, `details opened; peek / strip received: ${received}; now ${JSON.stringify(await screenState())}`);
   };
   const hide = async () => {
     assert.equal(await visible(), true, 'the panel stays open after an answer');

@@ -2,6 +2,7 @@ import { age, LEVELS, summarize } from './summary.js';
 
 const RETRY_MS = 1500;
 const CLICK_GUARD_MS = 600;
+const BREATH_MS = 2000;
 
 // Keep the token across reloads of this tab, but take it out of the address bar.
 if (location.hash.length > 1) {
@@ -255,6 +256,11 @@ function updateAges() {
   }
 }
 setInterval(updateAges, 15_000);
+
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+if (view === 'strip' || !view) {
+  setInterval(() => knocker.classList.toggle('inhaling', !still.matches && !knocker.classList.contains('inhaling')), BREATH_MS);
+}
 
 async function decide(id, behavior, card, answers) {
   const buttons = card.querySelectorAll('button');

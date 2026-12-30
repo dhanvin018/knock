@@ -10,55 +10,43 @@
   </head>
   <body>
     <header>
-      <!-- Tapper, the otter doorman. Animated in style.css. -->
-      <svg id="tapper" viewBox="0 0 120 92" aria-hidden="true">
-        <g class="door">
-          <rect x="80" y="6" width="38" height="82" rx="3" fill="#8c3f35" />
-          <rect x="86" y="13" width="26" height="28" rx="2" fill="#74322a" />
-          <rect x="86" y="48" width="26" height="33" rx="2" fill="#74322a" />
-          <circle cx="111" cy="45" r="2.6" fill="#e9b949" />
+      <!-- Tapper, a beaver asleep on the doormat. Animated in style.css. -->
+      <svg id="tapper" viewBox="0 0 120 80" aria-hidden="true">
+        <rect x="6" y="70" width="108" height="7" rx="3.5" fill="#522d60" />
+        <path d="M13 73.5h94" stroke="#f4ae52" stroke-width="1.6" stroke-dasharray="5 4" />
+        <g class="tail">
+          <ellipse cx="102" cy="62" rx="16" ry="8.5" fill="#5b4136" />
+          <path d="M92 57l9 12M99 54.5l9 13M107 55l6 9M92 67l8-12M99 69.5l9-14M107 69l6-9" stroke="#7d5e4f" stroke-width="1.3" stroke-linecap="round" />
         </g>
-        <g class="otter">
-          <path d="M27 78C15 82 7 77 4 66" fill="none" stroke="#6b4630" stroke-width="8" stroke-linecap="round" />
-          <path d="M26 86C20 66 23 44 40 43C57 44 60 66 54 86Z" fill="#7d5439" />
-          <path d="M37 85C33 69 36 54 45 53C54 55 54 71 50 85Z" fill="#e6cfae" />
-          <ellipse cx="33" cy="86" rx="9" ry="4" fill="#6b4630" />
-          <ellipse cx="51" cy="86" rx="9" ry="4" fill="#6b4630" />
-          <circle cx="25" cy="25" r="4.5" fill="#6b4630" />
-          <path d="M23 34C23 20 32 15 43 15C55 15 63 23 63 34C63 44 54 49 43 49C31 49 23 44 23 34Z" fill="#7d5439" />
-          <ellipse cx="52" cy="38.5" rx="12" ry="7.5" fill="#e6cfae" />
-          <path d="M53 32h9q1 5-4.5 5T53 32Z" fill="#33231a" />
-          <path d="M57 37q-1 5-7 4" fill="none" stroke="#33231a" stroke-width="1.4" stroke-linecap="round" />
-          <path d="M46 38l-9-1M46 41l-8 2" stroke="#6b4630" stroke-width="1" stroke-linecap="round" />
-          <circle cx="44" cy="28" r="2.3" fill="#33231a" />
-          <circle cx="56" cy="27" r="2.3" fill="#33231a" />
-          <path d="M29 19L32 6Q43 1 54 6L57 18Q43 13 29 19Z" fill="#b8860f" />
-          <path d="M28.5 20L29.5 15Q43 9 56.5 14L58 19Q43 14 28.5 20Z" fill="#4a2b5e" />
-          <g class="arm">
-            <path d="M47 58Q58 62 71 51" fill="none" stroke="#6b4630" stroke-width="7.5" stroke-linecap="round" />
-            <circle cx="73" cy="49" r="7" fill="#6b4630" />
-            <path d="M75 45.5l2.6 1.2M76 49h2.8M75 52.5l2.4-1" stroke="#4b2f1f" stroke-width="1.2" stroke-linecap="round" />
-          </g>
+        <g class="body">
+          <path d="M30 71C26 42 48 25 70 27C93 29 103 50 97 71Z" fill="#a26b43" />
+          <path d="M66 71C66 58 76 51 86 54C94 57 97 64 96 71Z" fill="#8c5937" />
+          <ellipse cx="78" cy="69" rx="11" ry="4" fill="#5b4136" />
         </g>
-        <!-- Sound rings -->
-        <g fill="none" stroke="#e9b949" stroke-width="2" stroke-linecap="round">
-          <path class="ring" d="M84 39a12 12 0 0 1 0 20" />
-          <path class="ring wide" d="M90 33a20 20 0 0 1 0 32" />
+        <g class="head">
+          <circle cx="16" cy="37" r="5.5" fill="#8c5937" />
+          <circle cx="16" cy="37" r="2.6" fill="#d9a07a" />
+          <path d="M8 54C7 38 19 31 33 31C48 31 58 39 57 54C56 66 46 71 32 71C18 71 9 66 8 54Z" fill="#b57a4e" />
+          <path d="M14 60C14 53 21 51 27 53C33 51 40 53 40 60C40 67 34 70 27 70C20 70 14 67 14 60Z" fill="#efd6b4" />
+          <path d="M24 64h6v5.5h-6zM27 64v5.5" fill="#fff" stroke="#cbb394" stroke-width="0.8" />
+          <path d="M22 53Q27 49.5 32 53Q31 58 27 58.5Q23 58 22 53Z" fill="#38251c" />
+          <path d="M27 58v3.5q-3 3.5-7 1.5M27 61.5q3 3.5 7 1.5" fill="none" stroke="#38251c" stroke-width="1.4" stroke-linecap="round" />
+          <path d="M12.5 48q3.5 3.5 7 0.5M36 48.5q4 3.5 8 0" fill="none" stroke="#38251c" stroke-width="1.9" stroke-linecap="round" />
+          <circle cx="47" cy="57" r="3.5" fill="#e39a72" opacity="0.7" />
+          <ellipse cx="46" cy="69" rx="8" ry="3.6" fill="#8c5937" />
+          <path d="M17 35C19 20 36 13 50 20C60 25 66 33 69 41C61 37 55 36 50 38C39 31 27 31 17 35Z" fill="#6b3d7d" />
+          <path d="M15 37Q33 26 52 39" fill="none" stroke="#f4ae52" stroke-width="5" stroke-linecap="round" />
+          <circle cx="69" cy="43" r="4.5" fill="#f4ae52" />
+        </g>
+        <g class="snores" fill="none" stroke="#f4ae52" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M74 17h7l-7 8h7" stroke-width="2.2" />
+          <path d="M89 5h9l-9 10h9" stroke-width="2.6" />
         </g>
       </svg>
       <!-- The pop-up: comic lettering, printed slightly out of register. Animated in style.css. -->
       <svg id="shout" viewBox="0 0 120 94" aria-hidden="true">
-        <defs>
-          <pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
-            <circle cx="2.5" cy="2.5" r="1.35" fill="#e9b949" />
-          </pattern>
-        </defs>
-        <g class="burst">
-          <path d="M8 20L26 21L31 5L47 14L62 2L73 13L94 4L95 19L116 19L107 36L118 48L106 58L114 76L93 75L86 91L69 81L54 92L44 80L22 89L22 73L3 71L13 55L2 43L14 34Z" fill="#522d60" />
-          <path d="M8 20L26 21L31 5L47 14L62 2L73 13L94 4L95 19L116 19L107 36L118 48L106 58L114 76L93 75L86 91L69 81L54 92L44 80L22 89L22 73L3 71L13 55L2 43L14 34Z" fill="url(#dots)" opacity="0.55" />
-        </g>
-        <g transform="translate(58 45) rotate(-7)"><g class="hit first"><text class="cyan" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text><text class="pink" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text><text class="ink" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text></g></g>
-        <g transform="translate(62 77) rotate(-3)"><g class="hit second"><text class="cyan" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text><text class="pink" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text><text class="ink" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text></g></g>
+        <g transform="translate(58 45) rotate(-7)"><g class="hit first"><text class="cyan" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text><text class="ink" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text></g></g>
+        <g transform="translate(62 77) rotate(-3)"><g class="hit second"><text class="cyan" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text><text class="ink" text-anchor="middle" textLength="96" lengthAdjust="spacingAndGlyphs">KNOCK</text></g></g>
       </svg>
       <h1>Knock</h1>
       <p id="status" role="status">Connecting…</p>

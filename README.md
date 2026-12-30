@@ -45,7 +45,7 @@ Click Tapper to see them. Those that need you come first.
 
 ## The popup
 
-Tapper the otter doorman always stands on the taskbar next to the Widgets button. When
+Tapper the beaver always sleeps on the taskbar next to the Widgets button. When
 something needs you, "knock knock" pops up above him in comic lettering for three seconds, at
 most once every 30 seconds. In between, only his number changes. If there is no room for him on
 the taskbar, the words stay just above it while something is waiting; the tray menu still
