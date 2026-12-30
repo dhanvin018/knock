@@ -12,6 +12,10 @@ const RETRY_MS = 5000;
 const GIVE_UP_MS = 10 * 60 * 1000; // so nothing lingers after Knock is closed for good
 const WAKE = 2; // the exit code that makes Claude Code hand stderr to an idle session
 
+// Scripted runs (claude -p, the Agent SDK) have nobody to ask, and they only exit once their
+// background hooks have ended, so a waiter would keep them running.
+if (process.env.CLAUDE_CODE_ENTRYPOINT?.startsWith('sdk')) process.exit();
+
 const waiting = process.argv.includes('--wait');
 const event = await text(process.stdin);
 const token = await loadHookToken();

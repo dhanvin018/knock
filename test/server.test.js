@@ -190,3 +190,26 @@ test('opening a session needs the page token and a known session', async () => {
   assert.deepEqual(await (await open(sessionId)).json(), { result: 'focused' });
   assert.deepEqual(opened, [{ sessionId, cwd: 'C:/demo' }]);
 });
+
+test('a request answered in the terminal disappears', async () => {
+  const hook = (hook_event_name, extra) => post('/hook', HOOK, { hook_event_name, session_id: 's1', ...extra });
+  const request = (command) => hook('PermissionRequest', { tool_name: 'Bash', tool_input: { command } });
+  const result = (command, extra) => hook('PostToolUse', { tool_name: 'Bash', tool_input: { command }, ...extra });
+  const commands = () => app.pending.list().map((item) => item.input.command);
+
+  const first = request('one');
+  await waitForCount(1);
+  const second = request('two');
+  await waitForCount(2);
+  await result('something else');
+  await result('one', { session_id: 'another' });
+  assert.equal(commands().length, 2, 'unrelated results change nothing');
+  await result('one');
+  assert.deepEqual(commands(), ['two']);
+  assert.deepEqual(await (await first).json(), {}, 'and gives no decision');
+  await hook('Stop', { agent_id: 'sub' });
+  assert.deepEqual(commands(), ['two'], 'a subagent finishing is not the end of the turn');
+  await hook('Interrupt');
+  assert.deepEqual(commands(), []);
+  assert.deepEqual(await (await second).json(), {});
+});

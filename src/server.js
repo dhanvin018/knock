@@ -49,6 +49,7 @@ export function createApp({ hookToken, uiToken, openSession, listSessions, timeo
     const asksPermission = event.hook_event_name === 'PermissionRequest';
     if (asksPermission && typeof event.tool_name !== 'string') throw new HttpError(400, 'expected a tool name');
 
+    dropAnswered(event);
     const output = sessions.handle(event);
     const asksQuestion = event.hook_event_name === 'PreToolUse' && event.tool_name === 'AskUserQuestion';
     if (!asksQuestion && (!asksPermission || TERMINAL_ONLY_TOOLS.has(event.tool_name))) return sendJson(res, 200, output);
@@ -67,6 +68,22 @@ export function createApp({ hookToken, uiToken, openSession, listSessions, timeo
 
     const answer = await decision;
     if (!res.destroyed) sendJson(res, 200, toHookOutput(answer, event));
+  }
+
+  /**
+   * The terminal asks at the same time, and Claude Code doesn't say when you answer there.
+   * What happens next does: the command has a result, or the turn is over.
+   */
+  function dropAnswered({ hook_event_name: name, session_id, agent_id, tool_name, tool_input }) {
+    if (!session_id) return;
+    const waiting = pending.list().filter((request) => request.sessionId === session_id);
+    if (name === 'PostToolUse' || name === 'PostToolUseFailure') {
+      const input = JSON.stringify(tool_input ?? {});
+      const done = waiting.find((request) => request.tool === tool_name && JSON.stringify(request.input) === input);
+      if (done) pending.settle(done.id, null);
+    } else if (!agent_id && ['UserPromptSubmit', 'Stop', 'Interrupt', 'SessionEnd'].includes(name)) {
+      for (const { id } of waiting) pending.settle(id, null);
+    }
   }
 
   /** Held open while a session is idle. The reply is the next message for it. */
