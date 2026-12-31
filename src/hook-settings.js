@@ -1,10 +1,14 @@
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const RELAY = fileURLToPath(new URL('../hook/relay.js', import.meta.url));
+// The installed app brings its own Node, next to the app folder.
+const BUNDLED_NODE = fileURLToPath(new URL('../../node.exe', import.meta.url));
+const NODE = existsSync(BUNDLED_NODE) ? BUNDLED_NODE : 'node';
 const REPLIES = ['UserPromptSubmit', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'Interrupt', 'SessionEnd'];
 const DAY_SECONDS = 24 * 60 * 60;
 
-const relay = (options = {}, ...args) => ({ type: 'command', command: 'node', args: [RELAY, ...args], ...options });
+const relay = (options = {}, ...args) => ({ type: 'command', command: NODE, args: [RELAY, ...args], ...options });
 const waiter = () => ({ hooks: [relay({ asyncRewake: true, timeout: DAY_SECONDS }, '--wait')] });
 
 function isKnock(hook) {

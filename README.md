@@ -3,9 +3,22 @@
 See every running Claude Code session from the Windows taskbar: what it is doing, and what it
 needs from you. Allow or deny commands, answer questions, steer a session or queue its next prompt.
 
-Needs Node 22+ on the PATH. The server and page have no dependencies; the popup uses Electron.
+## Install it
 
-## Run it
+For 64-bit Windows 10 or 11, with [Claude Code](https://code.claude.com/docs) already set up.
+
+1. Run `Knock-Setup-<version>.exe`. It needs no administrator rights, and nothing else installed.
+2. Windows may say it protected your PC, because the installer isn't signed. Choose
+   **More info**, then **Run anyway**.
+3. Choose **Connect** when Knock asks, and restart Claude Code sessions that are already open.
+
+The tray menu can disconnect Knock or stop it starting with Windows. Uninstall it under
+Settings > Apps; that also removes its hooks from Claude Code. Running a newer installer
+updates it.
+
+## Run it from the source
+
+Needs Node 22+ on the PATH. The server and page have no dependencies; the popup uses Electron.
 
 ```sh
 npm run install-hook -- --all    # once: connects every project
@@ -115,3 +128,9 @@ They don't protect you from malware already running under your account.
 npm test             # server and popup layout
 npm run test:popup   # opens the real popup for a few seconds
 ```
+
+## Release
+
+`npm run dist` builds the installer into `dist/`. It includes the Node that runs the build, for
+the hooks. To release, set the version in `package.json` and push a matching tag, such as
+`v0.1.0`: GitHub Actions builds the installer and attaches it to a draft release.
