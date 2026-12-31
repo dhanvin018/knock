@@ -1,6 +1,9 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, Tray } from 'electron';
 import { loadHookToken, newToken, PORT } from '../src/config.js';
+import { connectionState, setConnected, userSettingsFile } from '../src/connection.js';
 import { createApp } from '../src/server.js';
 import { listSessions, openSession } from '../src/session/open.js';
 import { PEEK, peekBounds, POPUP_WIDTH, popupBounds, stripBounds } from './layout.js';
@@ -12,7 +15,7 @@ const PEEK_MS = 3000;
 const COLLAPSE_MS = 350; // matches the animation in style.css
 const DOUBLE_CLICK_MS = 500;
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const LOGIN_ITEM = { path: process.execPath, args: [`"${ROOT.replace(/[\\/]$/, '')}"`] };
+const LOGIN_ITEM = { name: 'Knock', path: process.execPath, args: app.isPackaged ? [] : [`"${ROOT.replace(/[\\/]$/, '')}"`] };
 const ICON = fileURLToPath(new URL('./icon.png', import.meta.url));
 const PRELOAD = fileURLToPath(new URL('./preload.cjs', import.meta.url));
 
@@ -47,6 +50,7 @@ async function start() {
   let lastToggle = 0;
   let lastPeekAt = -Infinity;
   let traySummary = '';
+  let connection = await connectionState().catch(() => 'off');
   const timers = [];
   const windows = { popup, peek, strip };
 
@@ -103,10 +107,47 @@ async function start() {
     send('toggle');
   }
 
+  async function connect(connected) {
+    try {
+      await setConnected(connected);
+    } catch (error) {
+      dialog.showErrorBox('Knock could not change your Claude Code settings', `${error.message}\n\n${error.cause?.message ?? ''}`);
+    }
+    connection = await connectionState().catch(() => 'off');
+    traySummary = ''; // redraw, also when it failed: the menu has already ticked the box
+    if (!closing) updateTray();
+  }
+
+  /** Installed copies only: ask once before touching Claude Code's settings. */
+  async function welcome() {
+    // An update, or a move from another copy: point the hooks here.
+    if (connection === 'outdated') return connect(true);
+    if (connection === 'on' || !(await isFirstRun())) return;
+    const { response, checkboxChecked } = await dialog.showMessageBox({
+      type: 'question',
+      title: 'Knock',
+      message: 'Connect Knock to Claude Code?',
+      detail:
+        'Knock can then show what your sessions need, and send your answers back.\n\n' +
+        `This adds hooks for every project to ${userSettingsFile()} and keeps a copy of the file. ` +
+        'You can undo it in the tray menu. Restart sessions that are already open.',
+      buttons: ['Connect', 'Not now'],
+      defaultId: 0,
+      cancelId: 1,
+      checkboxLabel: 'Start Knock when I sign in',
+      checkboxChecked: true,
+      noLink: true,
+    });
+    if (response !== 0) return;
+    if (checkboxChecked) app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin: true });
+    await connect(true);
+    if (mode !== 'open') send('toggle'); // show where it lives
+  }
+
   function updateTray() {
     const count = known.size;
     const running = knock.sessions.list().length;
-    const summary = `${count}/${running}`;
+    const summary = `${count}/${running}/${connection}`;
     if (summary === traySummary) return; // replacing the menu would close it while you read it
     traySummary = summary;
     tray.setToolTip(`Knock: ${count} waiting, ${running} running`);
@@ -116,6 +157,12 @@ async function start() {
         { label: 'Show or hide sessions', click: toggle },
         { label: 'Answer everything in the terminal', enabled: count > 0, click: answerInTerminal },
         { type: 'separator' },
+        {
+          label: 'Connected to Claude Code',
+          type: 'checkbox',
+          checked: connection === 'on',
+          click: ({ checked }) => connect(checked),
+        },
         {
           label: 'Start with Windows',
           type: 'checkbox',
@@ -172,6 +219,9 @@ async function start() {
   knock.pending.on('change', update);
   knock.sessions.on('change', updateTray);
   update();
+  // Starting Knock again, for example from the Start menu, shows the panel.
+  app.on('second-instance', () => mode !== 'open' && send('toggle'));
+  if (app.isPackaged) welcome();
 
   app.on('before-quit', async (event) => {
     if (closing) return;
@@ -185,6 +235,16 @@ async function start() {
     await knock.close(); // waiting requests go back to the terminal
     app.exit(0);
   });
+}
+
+/** True once per user, also if they then choose not to connect. */
+async function isFirstRun() {
+  try {
+    await writeFile(join(app.getPath('userData'), 'welcomed'), '', { flag: 'wx' });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function createWindow(options) {
@@ -205,7 +265,8 @@ function createWindow(options) {
       contextIsolation: true,
       nodeIntegration: false,
       enablePreferredSizeMode: true,
-      backgroundThrottling: false, // keep rendering while hidden, so it opens up to date
+      // Leave backgroundThrottling on: without it, a window that was hidden and shown again
+      // loses clicks, because Electron leaves the part that receives them hidden.
     },
     ...options,
   });

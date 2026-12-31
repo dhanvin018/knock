@@ -119,7 +119,7 @@ try {
     await inMain(`for (const w of [peek, strip]) await w.webContents.executeJavaScript(
       'window.seen ??= (() => { const seen = []; for (const type of ["mousedown", "mouseup"]) addEventListener(type, () => seen.push(type), true); return seen; })(); seen.length = 0');`);
     await clickTapper(across);
-    const received = await inMain(`return (await Promise.all([peek, strip].map((w) => w.webContents.executeJavaScript('seen.join()')))).join(' / ');`);
+    const received = await inMain(`return (await Promise.all([peek, strip].map((w) => w.webContents.executeJavaScript('\`\${seen.join()} (page is \${document.visibilityState})\`')))).join(' / ');`);
     await until(visible, `details opened; peek / strip received: ${received}; now ${JSON.stringify(await screenState())}`);
   };
   const hide = async () => {
@@ -225,6 +225,8 @@ try {
   await guardOver();
   assert.equal(await inPage('document.querySelectorAll("article").length'), 2, 'clicks as a request arrives are ignored');
   const after = await inMain('return popup.getBounds();');
+  // Hidden pages run timers late, so a planted click could still land after its check is over.
+  await inPage('earlyClicker.disconnect()');
   assert.ok(after.height > before.height, 'grows for a second request');
   assert.ok(Math.abs(after.y + after.height - before.y - before.height) <= 1, 'grows upward');
   await click('allow'); // the newest is on top
@@ -317,7 +319,7 @@ try {
   await until(async () => !(await visible()), 'closing collapses the details');
   await sleep(4000);
   const kept = await screenState();
-  assert.ok(kept.strip || kept.peek, 'Tapper stays while a request is waiting');
+  assert.ok(kept.strip || kept.peek, `Tapper stays while a request is waiting: ${JSON.stringify(kept)}, clicks since opening: ${await inMain("return peek.webContents.executeJavaScript('seen.join()');")}`);
   assert.equal(await inPage('document.querySelectorAll("article").length'), 1, 'closing answers nothing');
 
   const many = Array.from({ length: 12 }, (_, i) => ask({ command: `npm run step-${i}`, description: `Step ${i}` }));

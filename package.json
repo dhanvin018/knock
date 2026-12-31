@@ -13,10 +13,14 @@
     "install-hook": "node scripts/install-hook.js",
     "mock-knock": "node scripts/mock-knock.js",
     "test": "node --test",
-    "test:popup": "node popup/smoke.js && node popup/smoke.js --no-taskbar"
+    "test:popup": "node popup/smoke.js && node popup/smoke.js --no-taskbar",
+    "dist": "electron-builder --win --config electron-builder.config.cjs"
   },
   "devDependencies": {
-    "electron": "^45.8.3"
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
   },
-  "main": "popup/main.js"
+  "main": "popup/main.js",
+  "productName": "Knock",
+  "author": "Dhanvin"
 }
