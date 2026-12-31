@@ -341,6 +341,18 @@ try {
   assert.equal(list.headerTop, 0, 'under a fixed header');
   assert.ok(list.cardHeight <= 95, `with compact cards: ${list.cardHeight}`);
 
+  // A language Windows has no dictionary for, which Electron would download from Google.
+  const dictionary = await inMain(`
+    const { defaultSession } = process.getBuiltinModule('module').createRequire(process.cwd() + '/')('electron').session;
+    return new Promise((resolve) => {
+      for (const result of ['success', 'failure']) {
+        defaultSession.once('spellcheck-dictionary-download-' + result, () => resolve(result));
+      }
+      setTimeout(() => resolve('no attempt'), 10000);
+      defaultSession.setSpellCheckerLanguages(['cy']);
+    });`);
+  assert.notEqual(dictionary, 'success', 'Knock contacts no other computer');
+
   await inMain('setTimeout(() => app.quit(), 200);');
   socket.close(); // Node waits for an attached debugger before it exits
   assert.deepEqual(new Set(await Promise.all(many)), new Set([null]));

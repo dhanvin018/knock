@@ -7,7 +7,8 @@ needs from you. Allow or deny commands, answer questions, steer a session or que
 
 For 64-bit Windows 10 or 11, with [Claude Code](https://code.claude.com/docs) already set up.
 
-1. Run `Knock-Setup-<version>.exe`. It needs no administrator rights, and nothing else installed.
+1. Download `Knock-Setup-<version>.exe` from the
+   **[latest release](https://github.com/dhanvin018/knock/releases/latest)** and run it. It needs no administrator rights, and nothing else installed.
 2. Windows may say it protected your PC, because the installer isn't signed. Choose
    **More info**, then **Run anyway**.
 3. Choose **Connect** when Knock asks, and restart Claude Code sessions that are already open.
@@ -134,6 +135,25 @@ npm run test:popup   # opens the real popup for a few seconds
 `npm run dist` builds the installer into `dist/`. It includes the Node that runs the build, for
 the hooks. To release, set the version in `package.json` and push a matching tag, such as
 `v0.1.0`: GitHub Actions builds the installer and attaches it to a draft release.
+
+## Code signing policy
+
+Releases aren't signed yet. Knock is applying to the SignPath Foundation, and once accepted:
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- Committers, reviewers and approvers: [dhanvin018](https://github.com/dhanvin018)
+- GitHub Actions builds every release from the source in this repository, and an approver
+  confirms each one before it is signed.
+
+### Privacy
+
+This program will not transfer any information to other networked systems unless specifically
+requested by the user or the person installing or operating it.
+
+Knock has no telemetry, accounts or update checks. Its server listens only on your own PC
+(`127.0.0.1`). Answers and messages you send from Knock go to Claude Code, which handles them
+under [Anthropic's privacy policy](https://www.anthropic.com/legal/privacy).
 
 ## Licence
 

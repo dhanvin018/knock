@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, Tray } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, Tray } from 'electron';
 import { loadHookToken, newToken, PORT } from '../src/config.js';
 import { connectionState, setConnected, userSettingsFile } from '../src/connection.js';
 import { createApp } from '../src/server.js';
@@ -26,6 +26,10 @@ if (app.requestSingleInstanceLock()) {
 }
 
 async function start() {
+  // Electron would fetch spelling dictionaries that Windows lacks from Google. Knock promises to
+  // contact no other computer, and turning the spell checker off does not stop the download.
+  session.defaultSession.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:9/');
+
   const uiToken = newToken();
   const knock = createApp({ hookToken: await loadHookToken(), uiToken, openSession, listSessions });
   await new Promise((resolve, reject) => {

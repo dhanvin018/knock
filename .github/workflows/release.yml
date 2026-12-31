@@ -30,4 +30,6 @@ jobs:
         run: |
           cd dist
           sha256sum Knock-Setup-*.exe > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes Knock-Setup-*.exe SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
+            --notes "[Code signing policy](https://github.com/$GITHUB_REPOSITORY#code-signing-policy)" \
+            Knock-Setup-*.exe SHA256SUMS.txt
