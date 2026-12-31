@@ -3,7 +3,7 @@ module.exports = {
   appId: 'io.github.dhanvin018.knock',
   productName: 'Knock',
   directories: { output: 'dist', buildResources: 'build' },
-  files: ['package.json', 'src/**', 'public/**', 'hook/**', 'scripts/install-hook.js', 'popup/**', '!popup/smoke*'],
+  files: ['package.json', 'LICENSE', 'src/**', 'public/**', 'hook/**', 'scripts/install-hook.js', 'popup/**', '!popup/smoke*'],
   // Claude Code runs the hook, and PowerShell the .ps1 files, straight from disk.
   asar: false,
   // The hooks need Node, which people may not have. This is the one running the build.

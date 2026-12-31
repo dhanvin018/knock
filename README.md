@@ -134,3 +134,9 @@ npm run test:popup   # opens the real popup for a few seconds
 `npm run dist` builds the installer into `dist/`. It includes the Node that runs the build, for
 the hooks. To release, set the version in `package.json` and push a matching tag, such as
 `v0.1.0`: GitHub Actions builds the installer and attaches it to a draft release.
+
+## Licence
+
+[MIT](LICENSE). The installer also contains Electron and Node.js, under their own licences.
+
+Knock is an independent project, not made or endorsed by Anthropic.
