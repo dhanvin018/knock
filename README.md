@@ -3,6 +3,10 @@
 See every running Claude Code session from the Windows taskbar: what it is doing, and what it
 needs from you. Allow or deny commands, answer questions, steer a session or queue its next prompt.
 
+<img src="docs/knock.gif" width="640" alt="A sleeping beaver on the taskbar. The words 'knock knock' pop up, a click opens the list of sessions, a command is allowed, and a message is sent to steer the session.">
+
+*Knock's own windows with made-up sessions, on a drawn desktop.*
+
 ## Install it
 
 For 64-bit Windows 10 or 11, with [Claude Code](https://code.claude.com/docs) already set up.
@@ -40,6 +44,12 @@ To have Tapper there all the time, tick **Start with Windows** in the tray menu.
 ## Sessions
 
 Click Tapper to see them. Those that need you come first.
+
+<img src="docs/sessions.png" width="445" alt="Three sessions: one needs you to allow or deny a high-risk git push, one is working with a queued message, and one is idle and shows Claude's last message.">
+
+Questions from Claude can be answered there too:
+
+<img src="docs/question.png" width="445" alt="A question from Claude with two options to pick from, and a box to type your own answer.">
 
 | You see | You can |
 | --- | --- |
